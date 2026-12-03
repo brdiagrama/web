@@ -125,8 +125,8 @@ export default defineNuxtConfig({
       ]
     },
     workbox: {
-      globPatterns: ['**/*.{js,css,ico,png,svg,woff2}'],
-      navigateFallback: null,
+      globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+      navigateFallback: '/',
       maximumFileSizeToCacheInBytes: 5000000,
       runtimeCaching: [
         {
