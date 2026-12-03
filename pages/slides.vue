@@ -660,7 +660,6 @@ onBeforeUnmount(() => {
                 </div>
 
                 <div class="resolution-line">
-                  <GitCompareArrows :size="16" class="resolution-icon" aria-hidden="true" />
                   <span class="resolution-text">
                     <strong>Solução <span class="brand-word">BrDiagrama</span>:</strong> sincronização automática e bidirecional que acompanha a evolução do esquema sem retrabalho.
                   </span>
@@ -1019,11 +1018,21 @@ onBeforeUnmount(() => {
             </p>
           </div>
 
-          <!-- Agradecimento Marcante e Solto -->
-          <div class="thanks-banner slide-stagger">
-            <h3 class="thanks-title">Obrigado!</h3>
-          </div>
         </section>
+
+        <!-- Logo do Projeto no Canto Superior Esquerdo -->
+        <div class="slide-corner-logo-left">
+          <img
+            src="~/assets/images/logo/logo-completa.svg"
+            alt="BrDiagrama"
+            class="corner-project-logo"
+          />
+        </div>
+
+        <!-- Paginação no Canto Superior Direito -->
+        <div class="slide-corner-pagination" aria-label="Numeração do slide">
+          {{ slide.number }} / {{ totalSlides }}
+        </div>
 
         <!-- Logos Institucionais no Canto Inferior Direito -->
         <aside class="slide-corner-logos slide-stagger" aria-label="Logos institucionais FMP e ADS">
@@ -1504,20 +1513,53 @@ onBeforeUnmount(() => {
 
 .slide-corner-logos {
   position: fixed;
-  right: 36px;
-  bottom: 24px;
+  right: 28px;
+  bottom: 18px;
   z-index: 35;
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 12px;
   pointer-events: none;
 }
 
 .corner-logo-img {
+  height: 30px;
+  width: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.slide-corner-logo-left {
+  position: fixed;
+  left: 28px;
+  top: 64px;
+  z-index: 35;
+  pointer-events: none;
+}
+
+.corner-project-logo {
   height: 48px;
   width: auto;
   object-fit: contain;
   display: block;
+}
+
+.slide-corner-pagination {
+  position: fixed;
+  right: 28px;
+  top: 64px;
+  z-index: 35;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #475569;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.slides-stage p,
+.slides-stage li {
+  text-align: justify;
 }
 
 /* =========================================
@@ -1534,6 +1576,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 20px;
+  height: 100%;
 }
 
 .stat-highlight-card {
@@ -1660,12 +1703,11 @@ onBeforeUnmount(() => {
 }
 
 .problem-flow-list {
-  display: flex;
-  flex-direction: column;
-  background-color: #ffffff;
-  border: 1px solid var(--slide-border);
-  border-radius: 12px;
-  overflow: hidden;
+  display: grid;
+  grid-template-rows: repeat(3, 1fr);
+  gap: 12px;
+  flex: 1;
+  height: 100%;
 }
 
 .problem-flow-item {
@@ -1717,15 +1759,15 @@ onBeforeUnmount(() => {
 }
 
 .canvas-panel-box {
-  height: 100%;
+  height: calc(100% - 14px);
   background-color: var(--slide-surface);
   border: 1px solid var(--slide-border);
   border-radius: 12px;
-  padding: 22px;
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 18px;
+  gap: 16px;
 }
 
 .box-header-line {
@@ -1863,14 +1905,9 @@ onBeforeUnmount(() => {
 .resolution-line {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  margin-top: -10px;
+  padding: 4px 12px;
   border-left: 2px solid var(--slide-primary);
-}
-
-.resolution-icon {
-  color: var(--slide-primary-ink);
-  flex-shrink: 0;
 }
 
 .resolution-text {
@@ -3379,6 +3416,23 @@ onBeforeUnmount(() => {
     right: 28px !important;
     bottom: 20px !important;
     z-index: 50 !important;
+  }
+
+  .slide-corner-logo-left {
+    position: absolute !important;
+    left: 28px !important;
+    top: 18px !important;
+    z-index: 50 !important;
+  }
+
+  .slide-corner-pagination {
+    position: absolute !important;
+    right: 28px !important;
+    left: auto !important;
+    top: 18px !important;
+    bottom: auto !important;
+    z-index: 50 !important;
+    color: #475569 !important;
   }
 }
 </style>
