@@ -1,0 +1,126 @@
+import type { SqlDialect } from '@/domain/sql/parser';
+
+const COMMON_NUMERIC_TYPES = [
+  'INT',
+  'BIGINT',
+  'SMALLINT',
+  'TINYINT',
+  'DECIMAL(10,2)',
+  'NUMERIC(10,2)',
+  'FLOAT',
+  'DOUBLE',
+  'BOOLEAN',
+];
+
+const COMMON_TEXT_TYPES = [
+  'VARCHAR(255)',
+  'VARCHAR(100)',
+  'VARCHAR(50)',
+  'CHAR(36)',
+  'TEXT',
+];
+
+const COMMON_DATE_TYPES = [
+  'DATE',
+  'TIME',
+  'DATETIME',
+  'TIMESTAMP',
+];
+
+const MYSQL_FAMILY_TYPES = [
+  ...COMMON_NUMERIC_TYPES,
+  'MEDIUMINT',
+  'BIT(1)',
+  ...COMMON_TEXT_TYPES,
+  'TINYTEXT',
+  'MEDIUMTEXT',
+  'LONGTEXT',
+  ...COMMON_DATE_TYPES,
+  'YEAR',
+  'JSON',
+  'BINARY(16)',
+  'VARBINARY(255)',
+  'BLOB',
+  'MEDIUMBLOB',
+  'LONGBLOB',
+  'ENUM',
+  'SET',
+];
+
+export const SQL_DIALECT_COLUMN_TYPES: Record<SqlDialect, readonly string[]> = {
+  MySQL: MYSQL_FAMILY_TYPES,
+  MariaDB: [
+    ...MYSQL_FAMILY_TYPES,
+    'UUID',
+  ],
+  PostgreSQL: [
+    'SERIAL',
+    'BIGSERIAL',
+    'SMALLSERIAL',
+    'INTEGER',
+    'INT',
+    'BIGINT',
+    'SMALLINT',
+    'NUMERIC(10,2)',
+    'DECIMAL(10,2)',
+    'REAL',
+    'DOUBLE PRECISION',
+    'MONEY',
+    'BOOLEAN',
+    ...COMMON_TEXT_TYPES,
+    'UUID',
+    'DATE',
+    'TIME',
+    'TIMETZ',
+    'TIMESTAMP',
+    'TIMESTAMPTZ',
+    'INTERVAL',
+    'JSON',
+    'JSONB',
+    'XML',
+    'INET',
+    'CIDR',
+    'MACADDR',
+    'BYTEA',
+  ],
+  SQLite: [
+    'INTEGER',
+    'INT',
+    'REAL',
+    'TEXT',
+    'BLOB',
+    'NUMERIC',
+    'DECIMAL(10,2)',
+    'BOOLEAN',
+    'VARCHAR(255)',
+    'DATETIME',
+    'DATE',
+  ],
+  TransactSQL: [
+    'INT',
+    'BIGINT',
+    'SMALLINT',
+    'TINYINT',
+    'BIT',
+    'DECIMAL(10,2)',
+    'NUMERIC(10,2)',
+    'FLOAT',
+    'MONEY',
+    'VARCHAR(255)',
+    'NVARCHAR(255)',
+    'CHAR(36)',
+    'TEXT',
+    'NTEXT',
+    'UNIQUEIDENTIFIER',
+    'DATE',
+    'TIME',
+    'DATETIME',
+    'DATETIME2',
+    'DATETIMEOFFSET',
+    'VARBINARY(MAX)',
+  ],
+};
+
+export function getColumnTypesForDialect(dialect: SqlDialect): string[] {
+  return [...(SQL_DIALECT_COLUMN_TYPES[dialect] ?? SQL_DIALECT_COLUMN_TYPES.MySQL)];
+}

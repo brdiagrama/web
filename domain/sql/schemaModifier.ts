@@ -390,7 +390,7 @@ export function replaceColumnNameInSql(
  */
 function findColumnTypeRange(body: string, colName: string, oldType?: string): { start: number; end: number } | null {
   const escapedCol = colName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const colStartRegex = new RegExp(`(?:^|[\\n,(;])([ \\t]*[\`"']?${escapedCol}[\`"']?[ \\t]+)`, 'i');
+  const colStartRegex = new RegExp(`(?:^|[\\n,(;])([ \\t]*[\`"']?${escapedCol}[\`"']?(?:[ \\t]+|(?=[,;\\r\\n]|$)))`, 'i');
   const match = body.match(colStartRegex);
   if (!match || match.index === undefined) return null;
 
@@ -533,9 +533,11 @@ export function replaceColumnTypeInSql(
     }
   }
 
+  const beforeChar = body[start - 1] || '';
+  const needsSpaceBefore = Boolean(newType && beforeChar && !/[\s(]/.test(beforeChar));
   const afterChar = body[end] || '';
   const needsSpaceAfter = Boolean(newType && afterChar && !/[\s,;)]/.test(afterChar));
-  const replacement = needsSpaceAfter ? `${newType} ` : newType;
+  const replacement = `${needsSpaceBefore ? ' ' : ''}${newType}${needsSpaceAfter ? ' ' : ''}`;
   const updatedBody = body.substring(0, start) + replacement + body.substring(end);
   return `${prefix}${updatedBody}${suffix}`;
 }

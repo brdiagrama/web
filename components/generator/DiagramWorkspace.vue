@@ -390,13 +390,20 @@ onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyDown);
 });
 
-const blurActiveInput = () => {
+let dismissedCanvasInputOnPress = false;
+
+const blurActiveInput = (event) => {
+  dismissedCanvasInputOnPress = false;
   const activeEl = document.activeElement;
-  if (activeEl && typeof activeEl.blur === 'function') {
+  if (!activeEl || activeEl === event?.target) return;
+  if (typeof activeEl.blur === 'function') {
     const tagName = activeEl.tagName?.toUpperCase();
     const isInput = tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT';
     const isMonaco = !!activeEl.closest?.('.monaco-editor');
     if (isInput || isMonaco || activeEl.getAttribute?.('contenteditable') === 'true') {
+      if (isInput && event?.currentTarget?.contains?.(activeEl)) {
+        dismissedCanvasInputOnPress = true;
+      }
       activeEl.blur();
     }
   }
@@ -563,6 +570,10 @@ const handleColumnHover = (data) => {
 };
 
 const clearSelectionOnCanvas = () => {
+  if (dismissedCanvasInputOnPress) {
+    dismissedCanvasInputOnPress = false;
+    return;
+  }
   diagramStore.clearSelection();
 };
 

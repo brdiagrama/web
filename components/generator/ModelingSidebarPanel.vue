@@ -10,6 +10,8 @@ import AiChatPanel from "@/components/generator/AiChatPanel.vue";
 const isAiChatOpen = ref(false);
 import type { Table, Column } from "@/domain/models/databaseSchema";
 import { useGeneratorTheme } from "@/composables/useGeneratorTheme";
+import { useDiagramStore } from "@/stores/diagram";
+import ColumnTypeAutocomplete from "@/components/shared/ColumnTypeAutocomplete.vue";
 import { useDiagram } from "@/composables/useDiagram";
 import { sanitizeInlineInput, restoreCursorPosition } from "@/utils/inlineInputHelper";
 
@@ -25,6 +27,7 @@ const emit = defineEmits<{
 }>();
 
 const { isModelingDark, toggleModelingTheme } = useGeneratorTheme();
+const diagramStore = useDiagramStore();
 const { 
   isStampActive, 
   toggleStampMode, 
@@ -204,12 +207,10 @@ const handleColumnNameInput = (table: Table, col: any, colIndex: number, event: 
   }
 };
 
-const handleColumnTypeInput = (table: Table, col: any, colIndex: number, event: Event) => {
-  const target = event.target as HTMLInputElement;
+const applyColumnTypeChange = (table: Table, col: any, colIndex: number, newType: string) => {
   const key = getColKey(table, colIndex);
   const currentColName = getColNameValue(table, col, colIndex);
   const previousColType = getColTypeValue(table, col, colIndex);
-  const newType = sanitizeInlineInput(event, { allowSpaces: true });
 
   const existing = localColValues.value[key];
   activeColKey.value = key;
@@ -223,8 +224,21 @@ const handleColumnTypeInput = (table: Table, col: any, colIndex: number, event: 
   if (previousColType !== newType) {
     const effectiveTableName = getTableNameValue(table) || table.name;
     changeColumnType(effectiveTableName, currentColName, previousColType, newType);
+    return true;
+  }
+  return false;
+};
+
+const handleColumnTypeInput = (table: Table, col: any, colIndex: number, event: Event) => {
+  const target = event.target as HTMLInputElement;
+  const newType = sanitizeInlineInput(event, { allowSpaces: true });
+  if (applyColumnTypeChange(table, col, colIndex, newType)) {
     restoreCursorPosition(target, target.selectionStart);
   }
+};
+
+const handleColumnTypeSelect = (table: Table, col: any, colIndex: number, selectedType: string) => {
+  applyColumnTypeChange(table, col, colIndex, selectedType);
 };
 
 const handleColumnBlur = (table: Table, col: Column, colIndex: number) => {
@@ -688,29 +702,40 @@ watch(
                     </div>
 
                     <div class="column-type-cell">
-                      <span
-                        class="column-type-input-sizer"
-                        :class="{
-                          'is-pk': col.isPk || col.isFk,
-                          'is-fk': !col.isPk && col.isFk
-                        }"
-                        :data-value="getColTypeValue(table, col, colIndex)"
+                      <ColumnTypeAutocomplete
+                        :model-value="getColTypeValue(table, col, colIndex)"
+                        :dialect="diagramStore.sqlDialect"
+                        :theme="isModelingDark ? 'dark' : 'light'"
+                        @select="handleColumnTypeSelect(table, col, colIndex, $event)"
                       >
-                        <input
-                          :value="getColTypeValue(table, col, colIndex)"
-                          type="text"
-                          class="column-type-input"
-                          :class="{ 'is-col-error': isColTypeInError(table, col) }"
-                          @click.stop
-                          @pointerdown.stop
-                          @mousedown.stop
-                          @focus="handleColumnFocus(table, col, colIndex)"
-                          @input="handleColumnTypeInput(table, col, colIndex, $event)"
-                          @blur="handleColumnBlur(table, col, colIndex)"
-                          @keydown.enter.stop="(e) => (e.target as HTMLElement)?.blur()"
-                          aria-label="Tipo da coluna"
-                        />
-                      </span>
+                        <template #default="{ menuProps, open, close, onKeydown }">
+                          <span
+                            v-bind="menuProps"
+                            class="column-type-input-sizer"
+                            :class="{
+                              'is-pk': col.isPk || col.isFk,
+                              'is-fk': !col.isPk && col.isFk
+                            }"
+                            :data-value="getColTypeValue(table, col, colIndex)"
+                            @click.stop
+                            @pointerdown.stop
+                            @mousedown.stop
+                          >
+                            <input
+                              :value="getColTypeValue(table, col, colIndex)"
+                              type="text"
+                              class="column-type-input"
+                              :class="{ 'is-col-error': isColTypeInError(table, col) }"
+                              @click="open()"
+                              @focus="handleColumnFocus(table, col, colIndex); open()"
+                              @input="handleColumnTypeInput(table, col, colIndex, $event); open()"
+                              @blur="handleColumnBlur(table, col, colIndex); close()"
+                              @keydown="onKeydown"
+                              aria-label="Tipo da coluna"
+                            />
+                          </span>
+                        </template>
+                      </ColumnTypeAutocomplete>
                     </div>
 
                     <!-- Badges de constraints temporariamente comentadas para manter consistência de UX até a implementação de edição interativa (Opção A) -->
@@ -1502,12 +1527,12 @@ watch(
 
 .column-name-input-sizer:focus-within,
 .column-type-input-sizer:focus-within {
-  border-bottom: 1px solid rgba(0, 0, 0, 0.7) !important;
+  border-bottom-color: rgba(0, 0, 0, 0.7) !important;
 }
 
 .panel-dark .column-name-input-sizer:focus-within,
 .panel-dark .column-type-input-sizer:focus-within {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.85) !important;
+  border-bottom-color: rgba(255, 255, 255, 0.85) !important;
 }
 
 .column-name-input-sizer.is-pk,
@@ -1542,7 +1567,7 @@ watch(
   font-weight: 500;
   letter-spacing: -0.01em;
   font-family: inherit;
-  line-height: 1.2;
+  line-height: 15px;
   padding: 1px 3px;
   box-sizing: border-box;
   white-space: pre;
@@ -1580,7 +1605,7 @@ watch(
 .column-type-input {
   font-family: "JetBrains Mono", "Fira Code", monospace;
   font-size: 11px;
-  line-height: 1.2;
+  line-height: 15px;
   padding: 1px 3px;
   box-sizing: border-box;
   white-space: pre;

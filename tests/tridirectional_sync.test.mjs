@@ -1433,6 +1433,39 @@ console.log('--- Iniciando Bateria 28: Remoção da Última Coluna (Tabela Vazia
 }
 
 // ============================================================================
+// BATERIA 29: Restauração de Tipo Vazio em Coluna Sem Constraint (Canvas e Sidebar)
+// ============================================================================
+console.log('--- Iniciando Bateria 29: Restauração de Tipo Vazio em Coluna Sem Constraint (Canvas e Sidebar) ---');
+{
+  const sql = `CREATE TABLE cliente (\n  id INT PRIMARY KEY,\n  nome VARCHAR(100),\n  cpf VARCHAR(14)\n);`;
+  const sim = new TridirectionalSimulator(sql, 'MySQL');
+
+  // 1. Canvas: apaga VARCHAR(100) da coluna intermediária sem constraint e dá blur
+  sim.canvasInputColType('cliente', 1, '');
+  sim.canvasBlurCol('cliente', 1);
+  assertEqual(sim.sqlCode.includes('nome VARCHAR(100),'), true, '[Bateria 29 - Canvas meio] SQL restaura nome VARCHAR(100),');
+  assertEqual(sim.getCanvasColType('cliente', 1), 'VARCHAR(100)', '[Bateria 29 - Canvas meio] Canvas restaura VARCHAR(100)');
+  assertEqual(sim.getSidebarColType('cliente', 1), 'VARCHAR(100)', '[Bateria 29 - Canvas meio] Sidebar restaura VARCHAR(100)');
+  assertEqual(!!sim.tableErrors['cliente'], false, '[Bateria 29 - Canvas meio] Sem erro após restauração');
+
+  // 2. Canvas: apaga VARCHAR(14) da última coluna sem constraint e dá blur
+  sim.canvasInputColType('cliente', 2, '');
+  sim.canvasBlurCol('cliente', 2);
+  assertEqual(sim.sqlCode.includes('cpf VARCHAR(14)'), true, '[Bateria 29 - Canvas fim] SQL restaura cpf VARCHAR(14)');
+  assertEqual(sim.getCanvasColType('cliente', 2), 'VARCHAR(14)', '[Bateria 29 - Canvas fim] Canvas restaura VARCHAR(14)');
+  assertEqual(sim.getSidebarColType('cliente', 2), 'VARCHAR(14)', '[Bateria 29 - Canvas fim] Sidebar restaura VARCHAR(14)');
+  assertEqual(!!sim.tableErrors['cliente'], false, '[Bateria 29 - Canvas fim] Sem erro após restauração');
+
+  // 3. Sidebar: apaga VARCHAR(100) sem constraint e dá blur
+  sim.sidebarInputColType('cliente', 1, '');
+  sim.sidebarBlurCol('cliente', 1);
+  assertEqual(sim.sqlCode.includes('nome VARCHAR(100),'), true, '[Bateria 29 - Sidebar] SQL restaura nome VARCHAR(100),');
+  assertEqual(sim.getCanvasColType('cliente', 1), 'VARCHAR(100)', '[Bateria 29 - Sidebar] Canvas restaura VARCHAR(100)');
+  assertEqual(sim.getSidebarColType('cliente', 1), 'VARCHAR(100)', '[Bateria 29 - Sidebar] Sidebar restaura VARCHAR(100)');
+  assertEqual(!!sim.tableErrors['cliente'], false, '[Bateria 29 - Sidebar] Sem erro após restauração');
+}
+
+// ============================================================================
 // RELATÓRIO FINAL
 // ============================================================================
 console.log(`\n========================================================`);
