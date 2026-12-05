@@ -2,7 +2,7 @@
 import { ref, computed, watch } from "vue";
 import { 
   Database, Plus, Search, ChevronRight, 
-  Sun, Moon, TableProperties, Trash2, X, Bot
+  Sun, Moon, TableProperties, Trash2, X, Bot, LocateFixed
 }from "lucide-vue-next";
 import IconButton from "@/components/shared/IconButton.vue";
 import AiChatPanel from "@/components/generator/AiChatPanel.vue";
@@ -326,15 +326,28 @@ const isInternalClick = ref(false);
 const lastCenteredTableName = ref<string | null>(null);
 
 const toggleExpandTable = (tableName: string) => {
+  isInternalClick.value = true;
   if (expandedTables.value.has(tableName)) {
     expandedTables.value.delete(tableName);
+    if (selectedTableNames.value.has(tableName)) {
+      selectTable(tableName, true);
+    }
   } else {
-    isInternalClick.value = true;
     lastCenteredTableName.value = tableName;
     expandedTables.value.add(tableName);
-    selectTable(tableName, false);
-    emit("focusTable", tableName);
+    if (!selectedTableNames.value.has(tableName)) {
+      selectTable(tableName, true);
+    }
   }
+};
+
+const handleFocusTable = (tableName: string) => {
+  isInternalClick.value = true;
+  lastCenteredTableName.value = tableName;
+  if (!selectedTableNames.value.has(tableName)) {
+    selectTable(tableName, true);
+  }
+  emit("focusTable", tableName);
 };
 
 const isTableExpanded = (tableName: string) => expandedTables.value.has(tableName);
@@ -369,8 +382,6 @@ const scrollToCard = (tableName: string) => {
 watch(
   [() => Array.from(selectedTableNames.value), () => Object.keys(props.tables || {}).length],
   async ([selectedList], [prevList = []]) => {
-    // Sincroniza acordeão com o estado de seleção:
-    // Tabelas que foram desmarcadas fecham o acordeão
     const currentSet = new Set(selectedList);
     for (const prev of prevList) {
       if (!currentSet.has(prev)) {
@@ -630,6 +641,23 @@ watch(
 
             <div class="card-meta">
               <span class="column-count">{{ table.columns.length }} campos</span>
+              <v-tooltip
+                text="Centralizar no canvas"
+                location="top"
+                :theme="isModelingDark ? 'dark' : 'light'"
+              >
+                <template #activator="{ props: tooltipProps }">
+                  <button
+                    v-bind="tooltipProps"
+                    type="button"
+                    class="focus-table-btn"
+                    aria-label="Centralizar no canvas"
+                    @click.stop="handleFocusTable(table.name)"
+                  >
+                    <LocateFixed :size="13" />
+                  </button>
+                </template>
+              </v-tooltip>
               <v-tooltip
                 text="Excluir tabela"
                 location="top"
@@ -1278,10 +1306,12 @@ watch(
 .card-header:hover .chevron-indicator,
 .card-header:hover .table-entity-icon,
 .card-header:hover .column-count,
+.card-header:hover .focus-table-btn,
 .card-header:hover .delete-table-btn,
 .table-accordion-card.is-expanded .chevron-indicator,
 .table-accordion-card.is-expanded .table-entity-icon,
 .table-accordion-card.is-expanded .column-count,
+.table-accordion-card.is-expanded .focus-table-btn,
 .table-accordion-card.is-expanded .delete-table-btn {
   color: #ffffff !important;
   opacity: 0.85;
@@ -1773,6 +1803,7 @@ watch(
   background-color: rgba(26, 186, 156, 0.06);
 }
 
+.focus-table-btn,
 .delete-table-btn,
 .delete-column-btn {
   display: inline-flex;
@@ -1790,12 +1821,15 @@ watch(
   flex-shrink: 0;
 }
 
+.card-header:hover .focus-table-btn,
+.table-accordion-card.is-expanded .focus-table-btn,
 .card-header:hover .delete-table-btn,
 .table-accordion-card.is-expanded .delete-table-btn,
 .column-row:hover .delete-column-btn {
   opacity: 0.65;
 }
 
+.focus-table-btn:hover,
 .delete-table-btn:hover {
   opacity: 1 !important;
   color: #ffffff !important;

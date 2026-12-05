@@ -722,7 +722,9 @@ const exportDiagramSVG = async () => {
 
 const focusTable = (tableName) => {
   if (!tables.value || !tables.value[tableName]) return;
-  diagramStore.setSelectedTables([tableName]);
+  if (!diagramStore.selectedTableNames.has(tableName)) {
+    diagramStore.selectTable(tableName, true);
+  }
   const pos = positions.value[tableName] || { x: 0, y: 0 };
   const dims = tableDimensionsMap.value[tableName] || { width: 220, height: 99 };
   const centerX = pos.x + dims.width / 2;
