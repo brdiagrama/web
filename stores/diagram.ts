@@ -270,7 +270,9 @@ export const useDiagramStore = defineStore('diagram', {
           this.tableErrors = tableErrors;
           this.draftTableNames = { ...draftNames, ...this.draftTableNames };
           this.draftColumnNames = { ...draftColumnNames, ...this.draftColumnNames };
-          this.draftColumnTypes = { ...draftColumnTypes, ...this.draftColumnTypes };
+          if (!preserveInlineDrafts) {
+            this.draftColumnTypes = { ...draftColumnTypes, ...this.draftColumnTypes };
+          }
         }
       }
     },
