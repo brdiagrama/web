@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, watch } from "vue";
+import { ref, computed, watch, onBeforeUnmount } from "vue";
 import { 
   Database, Plus, Search, ChevronRight, 
-  Sun, Moon, TableProperties, Trash2, X, Bot, LocateFixed
+  Sun, Moon, TableProperties, Trash2, X, Bot, LocateFixed, GripVertical
 }from "lucide-vue-next";
 import IconButton from "@/components/shared/IconButton.vue";
 import AiChatPanel from "@/components/generator/AiChatPanel.vue";
@@ -42,6 +42,7 @@ const {
   toggleColumnConstraint,
   addColumn,
   removeColumn,
+  reorderColumn,
   removeTable,
   draftTableNames, 
   draftColumnNames,
@@ -272,6 +273,181 @@ const handleColumnFocus = (table: Table, col: Column, colIndex: number) => {
     isHovering: true,
   });
 };
+
+const columnDrag = ref<{
+  tableName: string;
+  fromIndex: number;
+  toIndex: number;
+  startY: number;
+  deltaY: number;
+  rowHeight: number;
+  colCount: number;
+  isDragging: boolean;
+  isSettling: boolean;
+} | null>(null);
+
+const isCommittingReorder = ref(false);
+let settleTimer: ReturnType<typeof setTimeout> | null = null;
+
+const clearSettleTimer = () => {
+  if (settleTimer !== null) {
+    clearTimeout(settleTimer);
+    settleTimer = null;
+  }
+};
+
+const cleanupColumnDragListeners = () => {
+  window.removeEventListener("pointermove", onColumnDragMove);
+  window.removeEventListener("pointerup", onColumnDragEnd);
+  window.removeEventListener("pointercancel", onColumnDragCancel);
+  window.removeEventListener("keydown", onColumnDragKeydown);
+  document.body.style.userSelect = "";
+};
+
+const commitColumnReorder = (tableName: string, fromIndex: number, toIndex: number) => {
+  if (fromIndex !== toIndex) {
+    isCommittingReorder.value = true;
+    reorderColumn(tableName, fromIndex, toIndex);
+    columnDrag.value = null;
+    requestAnimationFrame(() => {
+      isCommittingReorder.value = false;
+    });
+    return;
+  }
+  columnDrag.value = null;
+};
+
+const onColumnDragMove = (event: PointerEvent) => {
+  const drag = columnDrag.value;
+  if (!drag || drag.isSettling) return;
+
+  const rawDelta = event.clientY - drag.startY;
+  if (!drag.isDragging) {
+    if (Math.abs(rawDelta) < 4) return;
+    drag.isDragging = true;
+    document.body.style.userSelect = "none";
+    setHoveredColumn(null);
+  }
+
+  const minDelta = -drag.fromIndex * drag.rowHeight;
+  const maxDelta = (drag.colCount - 1 - drag.fromIndex) * drag.rowHeight;
+  drag.deltaY = Math.max(minDelta, Math.min(maxDelta, rawDelta));
+  drag.toIndex = Math.max(
+    0,
+    Math.min(drag.colCount - 1, Math.round(drag.fromIndex + drag.deltaY / drag.rowHeight))
+  );
+};
+
+const onColumnDragEnd = () => {
+  const drag = columnDrag.value;
+  cleanupColumnDragListeners();
+
+  if (!drag?.isDragging) {
+    columnDrag.value = null;
+    return;
+  }
+
+  const targetDeltaY = (drag.toIndex - drag.fromIndex) * drag.rowHeight;
+  if (Math.abs(drag.deltaY - targetDeltaY) < 1) {
+    commitColumnReorder(drag.tableName, drag.fromIndex, drag.toIndex);
+    return;
+  }
+
+  drag.isSettling = true;
+  drag.deltaY = targetDeltaY;
+  const { tableName, fromIndex, toIndex } = drag;
+
+  clearSettleTimer();
+  settleTimer = setTimeout(() => {
+    settleTimer = null;
+    commitColumnReorder(tableName, fromIndex, toIndex);
+  }, 160);
+};
+
+const onColumnDragCancel = () => {
+  clearSettleTimer();
+  cleanupColumnDragListeners();
+  columnDrag.value = null;
+};
+
+const onColumnDragKeydown = (event: KeyboardEvent) => {
+  if (event.key === "Escape") {
+    onColumnDragCancel();
+  }
+};
+
+const startColumnDrag = (table: Table, colIndex: number, event: PointerEvent) => {
+  if (event.button !== 0 || table.columns.length <= 1) return;
+
+  if (columnDrag.value?.isSettling) {
+    clearSettleTimer();
+    commitColumnReorder(
+      columnDrag.value.tableName,
+      columnDrag.value.fromIndex,
+      columnDrag.value.toIndex
+    );
+  }
+
+  const handleEl = event.currentTarget as HTMLElement | null;
+  const rowEl = handleEl?.closest(".column-row") as HTMLElement | null;
+  if (!rowEl) return;
+
+  const rowHeight = rowEl.getBoundingClientRect().height || 30;
+  const effectiveTableName = getTableNameValue(table) || table.name;
+
+  columnDrag.value = {
+    tableName: effectiveTableName,
+    fromIndex: colIndex,
+    toIndex: colIndex,
+    startY: event.clientY,
+    deltaY: 0,
+    rowHeight,
+    colCount: table.columns.length,
+    isDragging: false,
+    isSettling: false,
+  };
+
+  window.addEventListener("pointermove", onColumnDragMove);
+  window.addEventListener("pointerup", onColumnDragEnd);
+  window.addEventListener("pointercancel", onColumnDragCancel);
+  window.addEventListener("keydown", onColumnDragKeydown);
+};
+
+const isColumnRowDragging = (tableName: string, colIndex: number) => {
+  const drag = columnDrag.value;
+  return !!(drag?.isDragging && drag.tableName === tableName && drag.fromIndex === colIndex);
+};
+
+const isColumnRowSettling = (tableName: string, colIndex: number) => {
+  const drag = columnDrag.value;
+  return !!(drag?.isSettling && drag.tableName === tableName && drag.fromIndex === colIndex);
+};
+
+const isColumnRowDragSibling = (tableName: string, colIndex: number) => {
+  const drag = columnDrag.value;
+  return !!(drag?.isDragging && drag.tableName === tableName && drag.fromIndex !== colIndex);
+};
+
+const getColumnRowStyle = (tableName: string, colIndex: number) => {
+  const drag = columnDrag.value;
+  if (!drag?.isDragging || drag.tableName !== tableName) return undefined;
+
+  if (colIndex === drag.fromIndex) {
+    return { transform: `translateY(${drag.deltaY}px)` };
+  }
+  if (drag.fromIndex < drag.toIndex && colIndex > drag.fromIndex && colIndex <= drag.toIndex) {
+    return { transform: `translateY(${-drag.rowHeight}px)` };
+  }
+  if (drag.fromIndex > drag.toIndex && colIndex >= drag.toIndex && colIndex < drag.fromIndex) {
+    return { transform: `translateY(${drag.rowHeight}px)` };
+  }
+  return { transform: "translateY(0px)" };
+};
+
+onBeforeUnmount(() => {
+  clearSettleTimer();
+  cleanupColumnDragListeners();
+});
 
 const searchQuery = ref("");
 const expandedTables = ref<Set<string>>(new Set());
@@ -683,7 +859,7 @@ watch(
           >
             <div v-if="isTableExpanded(table.name)" class="card-collapse-wrapper">
               <div class="card-body">
-                <div class="columns-table-view">
+                <div class="columns-table-view" :class="{ 'is-committing-reorder': isCommittingReorder }">
                   <div 
                     v-for="(col, colIndex) in table.columns" 
                     :key="`${table.id || table.name}_col_${colIndex}`"
@@ -692,11 +868,36 @@ watch(
                       'is-pk-row': col.isPk && !col.isFk,
                       'is-fk-row': !col.isPk && col.isFk,
                       'is-pk-fk-row': col.isPk && col.isFk,
-                      'is-active-hover': (hoveredColumn?.tableName === table.name && hoveredColumn?.columnName === col.name) || activeColKey === getColKey(table, colIndex)
+                      'is-active-hover': !columnDrag?.isDragging && ((hoveredColumn?.tableName === table.name && hoveredColumn?.columnName === col.name) || activeColKey === getColKey(table, colIndex)),
+                      'is-dragging': isColumnRowDragging(getTableNameValue(table) || table.name, colIndex),
+                      'is-settling': isColumnRowSettling(getTableNameValue(table) || table.name, colIndex),
+                      'is-drag-sibling': isColumnRowDragSibling(getTableNameValue(table) || table.name, colIndex)
                     }"
-                    @mouseenter="setHoveredColumn({ tableName: table.name, columnName: col.name, isPk: !!col.isPk, isFk: !!col.isFk, refTable: col.refTable, isHovering: true })"
-                    @mouseleave="activeColKey !== getColKey(table, colIndex) ? setHoveredColumn(null) : null"
+                    :style="getColumnRowStyle(getTableNameValue(table) || table.name, colIndex)"
+                    @mouseenter="!columnDrag?.isDragging && setHoveredColumn({ tableName: table.name, columnName: col.name, isPk: !!col.isPk, isFk: !!col.isFk, refTable: col.refTable, isHovering: true })"
+                    @mouseleave="!columnDrag?.isDragging && activeColKey !== getColKey(table, colIndex) ? setHoveredColumn(null) : null"
                   >
+                    <v-tooltip
+                      v-if="table.columns.length > 1"
+                      text="Arrastar para reordenar"
+                      location="top"
+                      :theme="isModelingDark ? 'dark' : 'light'"
+                      :disabled="!!columnDrag?.isDragging"
+                    >
+                      <template #activator="{ props: tipProps }">
+                        <button
+                          v-bind="tipProps"
+                          v-ripple
+                          type="button"
+                          class="column-drag-handle"
+                          aria-label="Arrastar para reordenar coluna"
+                          @pointerdown.stop="startColumnDrag(table, colIndex, $event)"
+                          @click.stop
+                        >
+                          <GripVertical :size="12" />
+                        </button>
+                      </template>
+                    </v-tooltip>
                     <div class="column-name-cell">
                       <span
                         class="column-name-input-sizer"
@@ -1485,16 +1686,88 @@ watch(
   margin-top: 0;
 }
 
+.columns-table-view.is-committing-reorder,
+.columns-table-view.is-committing-reorder * {
+  transition: none !important;
+}
+
 .column-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 12px;
+  padding: 6px 12px 6px 6px;
   border-radius: 0;
   font-size: 12px;
-  gap: 8px;
+  gap: 6px;
   transition: background-color 0.15s ease, color 0.15s ease;
   cursor: default;
+}
+
+.column-row.is-dragging {
+  position: relative;
+  z-index: 10;
+  background-color: var(--panel-surface) !important;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.16);
+  border-radius: 6px;
+  transition: box-shadow 0.15s ease;
+}
+
+.column-row.is-dragging.is-settling {
+  box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+  transition: transform 0.16s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.16s ease;
+}
+
+.panel-dark .column-row.is-dragging {
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+
+.column-row.is-drag-sibling {
+  transition: transform 0.18s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.column-drag-handle {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--panel-text-muted);
+  opacity: 0.35;
+  flex-shrink: 0;
+  cursor: grab;
+  touch-action: none;
+  transition: opacity 0.15s ease, color 0.15s ease, background-color 0.15s ease, transform 0.1s ease;
+}
+
+.column-row:hover .column-drag-handle {
+  opacity: 0.65;
+}
+
+.column-drag-handle:hover {
+  opacity: 1 !important;
+  color: var(--panel-text);
+  background-color: rgba(0, 0, 0, 0.06);
+}
+
+.panel-dark .column-drag-handle:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.column-drag-handle:active {
+  transform: scale(0.9);
+  cursor: grabbing;
+}
+
+.column-row.is-dragging .column-drag-handle {
+  opacity: 1 !important;
+  color: var(--panel-text);
+  cursor: grabbing;
 }
 
 .column-flags-cell {

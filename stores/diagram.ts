@@ -12,6 +12,7 @@ import {
   removeColumnFromTableInSql,
   removeTableFromSql,
   toggleColumnConstraintInSql,
+  reorderColumnInSql,
   type ColumnConstraintType,
 } from '@/domain/sql/schemaModifier';
 import { mapSqlErrorsToTables } from '@/domain/sql/sqlLineMapper';
@@ -605,6 +606,24 @@ export const useDiagramStore = defineStore('diagram', {
       }
 
       const updatedSql = removeColumnFromTableInSql(this.sqlCode, tableName, colName, targetColIndex);
+      this.setSql(updatedSql);
+      return true;
+    },
+
+    reorderColumn(tableName: string, fromIndex: number, toIndex: number): boolean {
+      const table = this.schema.tables[tableName];
+      if (!tableName || !table || fromIndex === toIndex) return false;
+      const updatedSql = reorderColumnInSql(this.sqlCode, tableName, fromIndex, toIndex);
+      if (updatedSql === this.sqlCode) return false;
+
+      // Atualiza a ordem no schema imediatamente para evitar piscada entre o drop e o parse assíncrono
+      if (fromIndex >= 0 && fromIndex < table.columns.length && toIndex >= 0 && toIndex < table.columns.length) {
+        const nextColumns = [...table.columns];
+        const [moved] = nextColumns.splice(fromIndex, 1);
+        nextColumns.splice(toIndex, 0, moved);
+        table.columns = nextColumns;
+      }
+
       this.setSql(updatedSql);
       return true;
     },

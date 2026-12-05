@@ -903,5 +903,183 @@ export function toggleColumnConstraintInSql(
   return `${prefix}${updatedBody}${suffix}`;
 }
 
+/**
+ * Reordena uma coluna dentro do bloco CREATE TABLE preservando exatamente
+ * a formatação original do SQL (indentação, quebras de linha, comentários,
+ * vírgulas e constraints de tabela).
+ */
+export function reorderColumnInSql(
+  sql: string,
+  tableName: string,
+  fromIndex: number,
+  toIndex: number
+): string {
+  if (!sql || !tableName || fromIndex === toIndex || fromIndex < 0 || toIndex < 0) {
+    return sql;
+  }
+
+  const block = extractTableBlock(sql, tableName);
+  if (!block) return sql;
+
+  const { prefix, body, suffix } = block;
+  const TABLE_CONSTRAINTS = /^(?:CONSTRAINT|PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE|CHECK|INDEX|KEY|FULLTEXT|SPATIAL)\b/i;
+
+  // Divide o body em segmentos top-level preservando os offsets exatos no body
+  const segments: Array<{ start: number; end: number }> = [];
+  let segStart = 0;
+  let depth = 0;
+  let inString = false;
+  let stringChar = '';
+  let inLineComment = false;
+  let inBlockComment = false;
+
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    const nextCh = body[i + 1] || '';
+
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && nextCh === '/') {
+        inBlockComment = false;
+        i++;
+      }
+      continue;
+    }
+    if (inString) {
+      if (ch === '\n') {
+        inString = false;
+      } else if (ch === stringChar && body[i - 1] !== '\\') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '-' && nextCh === '-') {
+      inLineComment = true;
+      i++;
+      continue;
+    }
+    if (ch === '/' && nextCh === '*') {
+      inBlockComment = true;
+      i++;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      inString = true;
+      stringChar = ch;
+      continue;
+    }
+    if (ch === '(') {
+      depth++;
+      continue;
+    }
+    if (ch === ')') {
+      if (depth > 0) depth--;
+      continue;
+    }
+    if (ch === ',' && depth === 0) {
+      segments.push({ start: segStart, end: i });
+      segStart = i + 1;
+    }
+  }
+  segments.push({ start: segStart, end: body.length });
+
+  // Para cada segmento, localiza o range exato [contentStart, contentEnd] da definição
+  // (pulando espaços/comentários iniciais e comentário inline final) e filtra apenas colunas
+  const columnSlots: Array<{ start: number; end: number; text: string }> = [];
+
+  for (const seg of segments) {
+    let pos = seg.start;
+    const limit = seg.end;
+
+    // Avança espaços e comentários iniciais
+    while (pos < limit) {
+      if (/\s/.test(body[pos])) {
+        pos++;
+      } else if (body[pos] === '-' && body[pos + 1] === '-') {
+        const nl = body.indexOf('\n', pos);
+        pos = nl === -1 || nl >= limit ? limit : nl + 1;
+      } else if (body[pos] === '/' && body[pos + 1] === '*') {
+        const close = body.indexOf('*/', pos + 2);
+        pos = close === -1 || close + 2 >= limit ? limit : close + 2;
+      } else {
+        break;
+      }
+    }
+
+    if (pos >= limit) continue;
+
+    // Encontra o fim do conteúdo excluindo comentário inline final (-- ...) e espaços finais
+    let contentEnd = limit;
+    let sInString = false;
+    let sStringChar = '';
+    let sInBlockComment = false;
+    for (let i = pos; i < limit; i++) {
+      const ch = body[i];
+      const nextCh = body[i + 1] || '';
+      if (sInBlockComment) {
+        if (ch === '*' && nextCh === '/') {
+          sInBlockComment = false;
+          i++;
+        }
+        continue;
+      }
+      if (sInString) {
+        if (ch === '\n') sInString = false;
+        else if (ch === sStringChar && body[i - 1] !== '\\') sInString = false;
+        continue;
+      }
+      if (ch === '/' && nextCh === '*') {
+        sInBlockComment = true;
+        i++;
+        continue;
+      }
+      if (ch === "'" || ch === '"' || ch === '`') {
+        sInString = true;
+        sStringChar = ch;
+        continue;
+      }
+      if (ch === '-' && nextCh === '-') {
+        contentEnd = i;
+        break;
+      }
+    }
+
+    while (contentEnd > pos && /\s/.test(body[contentEnd - 1])) {
+      contentEnd--;
+    }
+
+    if (contentEnd <= pos) continue;
+
+    const text = body.slice(pos, contentEnd);
+    if (TABLE_CONSTRAINTS.test(text)) continue;
+
+    columnSlots.push({ start: pos, end: contentEnd, text });
+  }
+
+  if (fromIndex >= columnSlots.length || toIndex >= columnSlots.length) {
+    return sql;
+  }
+
+  const reorderedTexts = columnSlots.map((slot) => slot.text);
+  const [moved] = reorderedTexts.splice(fromIndex, 1);
+  reorderedTexts.splice(toIndex, 0, moved);
+
+  // Reconstrói o body substituindo apenas os ranges exatos dos slots de coluna
+  let updatedBody = '';
+  let cursor = 0;
+  for (let i = 0; i < columnSlots.length; i++) {
+    const slot = columnSlots[i];
+    updatedBody += body.slice(cursor, slot.start) + reorderedTexts[i];
+    cursor = slot.end;
+  }
+  updatedBody += body.slice(cursor);
+
+  return `${prefix}${updatedBody}${suffix}`;
+}
+
 
 

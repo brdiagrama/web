@@ -89,6 +89,8 @@ export function useDiagram(piniaInstance?: any) {
     store.addColumn(tableName, columnName, columnType);
   const removeColumn = (tableName: string, colName: string, targetColIndex?: number) =>
     store.removeColumn(tableName, colName, targetColIndex);
+  const reorderColumn = (tableName: string, fromIndex: number, toIndex: number) =>
+    store.reorderColumn(tableName, fromIndex, toIndex);
   const removeTable = (tableName: string) =>
     store.removeTable(tableName);
 
@@ -129,6 +131,7 @@ export function useDiagram(piniaInstance?: any) {
     toggleColumnConstraint,
     addColumn,
     removeColumn,
+    reorderColumn,
     removeTable,
   };
 }

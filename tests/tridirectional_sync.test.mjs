@@ -1554,6 +1554,143 @@ console.log('--- Iniciando Bateria 30: Toggle de Constraints (PK, UQ, NN) em SQL
 }
 
 // ============================================================================
+// BATERIA 31: REORDENAÇÃO DE COLUNAS PRESERVANDO FORMATAÇÃO ORIGINAL DO SQL
+// ============================================================================
+{
+  console.log('Executando Bateria 31: Reordenação de colunas preservando formatação original do SQL...');
+
+  // 1. Multilinha com indentação customizada (4 espaços), linhas em branco, comentários e FOREIGN KEY no rodapé
+  const formattedSql = [
+    'CREATE TABLE pedidos (',
+    '    id INT PRIMARY KEY,',
+    '    data_pedido TIMESTAMP DEFAULT CURRENT_TIMESTAMP,',
+    '    total DECIMAL(10,2),',
+    '',
+    '    -- Um Pedido pertence a um Cliente',
+    '    cliente_id INT NOT NULL,',
+    '    FOREIGN KEY (cliente_id) REFERENCES clientes(id)',
+    ');',
+  ].join('\n');
+
+  const simFmt = new TridirectionalSimulator(formattedSql, 'MySQL');
+  simFmt.diagram.reorderColumn('pedidos', 3, 0);
+
+  const expectedFmtSql = [
+    'CREATE TABLE pedidos (',
+    '    cliente_id INT NOT NULL,',
+    '    id INT PRIMARY KEY,',
+    '    data_pedido TIMESTAMP DEFAULT CURRENT_TIMESTAMP,',
+    '',
+    '    -- Um Pedido pertence a um Cliente',
+    '    total DECIMAL(10,2),',
+    '    FOREIGN KEY (cliente_id) REFERENCES clientes(id)',
+    ');',
+  ].join('\n');
+
+  assertEqual(simFmt.sqlCode, expectedFmtSql, '[Bateria 31 - Multilinha] Preserva 4 espaços, linha em branco, comentário e FOREIGN KEY');
+  assertEqual(
+    simFmt.schema.tables.pedidos.columns.map(c => c.name).join(','),
+    'cliente_id,id,data_pedido,total',
+    '[Bateria 31 - Multilinha] Ordem das colunas atualizada no schema'
+  );
+  assertEqual(!!simFmt.tableErrors['pedidos'], false, '[Bateria 31 - Multilinha] Zero erros após reordenar');
+
+  // 2. Última coluna sem vírgula e com comentário inline (-- ...) movida para o topo (vírgula nunca comentada)
+  const inlineCommentSql = [
+    'CREATE TABLE usuarios (',
+    '  id INT PRIMARY KEY,',
+    '  nome VARCHAR(100) -- nome completo',
+    ');',
+  ].join('\n');
+
+  const simComment = new TridirectionalSimulator(inlineCommentSql, 'MySQL');
+  simComment.diagram.reorderColumn('usuarios', 1, 0);
+
+  const expectedCommentSql = [
+    'CREATE TABLE usuarios (',
+    '  nome VARCHAR(100),',
+    '  id INT PRIMARY KEY -- nome completo',
+    ');',
+  ].join('\n');
+
+  assertEqual(simComment.sqlCode, expectedCommentSql, '[Bateria 31 - Comentário Inline] Vírgula não fica dentro do comentário');
+  assertEqual(
+    simComment.schema.tables.usuarios.columns.map(c => c.name).join(','),
+    'nome,id',
+    '[Bateria 31 - Comentário Inline] Ordem das colunas atualizada'
+  );
+  assertEqual(!!simComment.tableErrors['usuarios'], false, '[Bateria 31 - Comentário Inline] Zero erros');
+
+  // 3. SQL em uma única linha (minificado)
+  const oneLineSql = 'CREATE TABLE produtos (id INT PRIMARY KEY, nome VARCHAR(100), preco DECIMAL(10,2));';
+  const simOne = new TridirectionalSimulator(oneLineSql, 'MySQL');
+  simOne.diagram.reorderColumn('produtos', 2, 0);
+
+  assertEqual(
+    simOne.sqlCode,
+    'CREATE TABLE produtos (preco DECIMAL(10,2), id INT PRIMARY KEY, nome VARCHAR(100));',
+    '[Bateria 31 - 1 Linha] Mantém formato em 1 linha intacto'
+  );
+  assertEqual(
+    simOne.schema.tables.produtos.columns.map(c => c.name).join(','),
+    'preco,id,nome',
+    '[Bateria 31 - 1 Linha] Ordem atualizada no schema'
+  );
+  assertEqual(!!simOne.tableErrors['produtos'], false, '[Bateria 31 - 1 Linha] Zero erros');
+
+  // 4. Misto (2 colunas na mesma linha + multilinha) + constraint no meio + CRLF + tabs
+  const mixedSql = [
+    'CREATE TABLE misto (',
+    '\tid INT, nome VARCHAR(50),',
+    '\tPRIMARY KEY (id),',
+    '\tstatus ENUM(\'ativo\', \'inativo, pendente\') DEFAULT \'ativo\',',
+    '\tobs VARCHAR(100) DEFAULT \'a -- b\' /* nota \'interna\' */ -- fim',
+    ');',
+  ].join('\r\n');
+
+  const simMixed = new TridirectionalSimulator(mixedSql, 'MySQL');
+  simMixed.diagram.reorderColumn('misto', 3, 1);
+
+  const expectedMixedSql = [
+    'CREATE TABLE misto (',
+    '\tid INT, obs VARCHAR(100) DEFAULT \'a -- b\' /* nota \'interna\' */,',
+    '\tPRIMARY KEY (id),',
+    '\tnome VARCHAR(50),',
+    '\tstatus ENUM(\'ativo\', \'inativo, pendente\') DEFAULT \'ativo\' -- fim',
+    ');',
+  ].join('\r\n');
+
+  assertEqual(simMixed.sqlCode, expectedMixedSql, '[Bateria 31 - Misto/CRLF/Tabs/BlockComment] Preserva CRLF, tabs, constraint no meio, ENUM com vírgula, DEFAULT com -- e comentário de bloco');
+  assertEqual(
+    simMixed.schema.tables.misto.columns.map(c => c.name).join(','),
+    'id,obs,nome,status',
+    '[Bateria 31 - Misto] Ordem atualizada no schema'
+  );
+  assertEqual(!!simMixed.tableErrors['misto'], false, '[Bateria 31 - Misto] Zero erros');
+
+  // 5. Dialetos PostgreSQL e TransactSQL (identificadores com aspas duplas e colchetes)
+  const pgSql = `CREATE TABLE contas (\n  "id" SERIAL PRIMARY KEY,\n  "saldo" NUMERIC(10, 2) NOT NULL,\n  "titular" VARCHAR(120)\n);`;
+  const simPg = new TridirectionalSimulator(pgSql, 'PostgreSQL');
+  simPg.diagram.reorderColumn('contas', 2, 0);
+  assertEqual(
+    simPg.schema.tables.contas.columns.map(c => c.name).join(','),
+    'titular,id,saldo',
+    '[Bateria 31 - PostgreSQL] Reordena preservando aspas duplas e SERIAL'
+  );
+  assertEqual(!!simPg.tableErrors['contas'], false, '[Bateria 31 - PostgreSQL] Zero erros');
+
+  const tsql = `CREATE TABLE [contas] (\n  [id] INT IDENTITY(1,1) PRIMARY KEY,\n  [nome] NVARCHAR(100) NOT NULL,\n  [ativo] BIT\n);`;
+  const simTsql = new TridirectionalSimulator(tsql, 'TransactSQL');
+  simTsql.diagram.reorderColumn('contas', 2, 0);
+  assertEqual(
+    simTsql.schema.tables.contas.columns.map(c => c.name).join(','),
+    'ativo,id,nome',
+    '[Bateria 31 - TransactSQL] Reordena preservando colchetes e IDENTITY(1,1)'
+  );
+  assertEqual(!!simTsql.tableErrors['contas'], false, '[Bateria 31 - TransactSQL] Zero erros');
+}
+
+// ============================================================================
 // RELATÓRIO FINAL
 // ============================================================================
 console.log(`\n========================================================`);
