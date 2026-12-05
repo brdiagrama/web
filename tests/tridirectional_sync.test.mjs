@@ -43,7 +43,7 @@ const { useDiagram } = await import(pathToFileURL(resolve(WORKSPACE, 'composable
 const { useDiagramStore } = await import(pathToFileURL(resolve(WORKSPACE, 'stores/diagram.ts')).href);
 const { parseSqlSchema } = await import(pathToFileURL(resolve(WORKSPACE, 'domain/sql/parser.ts')).href);
 const { mapSqlErrorsToTables, extractTableLineRanges, getColumnAtLine, getTableAtLine } = await import(pathToFileURL(resolve(WORKSPACE, 'domain/sql/sqlLineMapper.ts')).href);
-const { replaceTableNameInSql, replaceColumnNameInSql, replaceColumnTypeInSql } = await import(pathToFileURL(resolve(WORKSPACE, 'domain/sql/schemaModifier.ts')).href);
+const { replaceTableNameInSql, replaceColumnNameInSql, replaceColumnTypeInSql, toggleColumnConstraintInSql } = await import(pathToFileURL(resolve(WORKSPACE, 'domain/sql/schemaModifier.ts')).href);
 
 // ============================================================================
 // MOTOR DE SIMULAÇÃO TRIDIRECIONAL (SQL <-> CANVAS <-> PAINEL DE MODELAGEM)
@@ -1463,6 +1463,84 @@ console.log('--- Iniciando Bateria 29: Restauração de Tipo Vazio em Coluna Sem
   assertEqual(sim.getCanvasColType('cliente', 1), 'VARCHAR(100)', '[Bateria 29 - Sidebar] Canvas restaura VARCHAR(100)');
   assertEqual(sim.getSidebarColType('cliente', 1), 'VARCHAR(100)', '[Bateria 29 - Sidebar] Sidebar restaura VARCHAR(100)');
   assertEqual(!!sim.tableErrors['cliente'], false, '[Bateria 29 - Sidebar] Sem erro após restauração');
+}
+
+// ============================================================================
+// BATERIA 30: Toggle de Constraints (PK, UQ, NN) em SQL Multilinha e Minificado (1 linha)
+// ============================================================================
+console.log('--- Iniciando Bateria 30: Toggle de Constraints (PK, UQ, NN) em SQL Multilinha e Minificado ---');
+{
+  // 1. SQL Multilinha (incluindo DECIMAL(10,2) com vírgula interna e última coluna sem vírgula)
+  const multilineSql = `CREATE TABLE produto (\n  id INT,\n  codigo VARCHAR(50),\n  preco DECIMAL(10,2)\n);`;
+  const simMulti = new TridirectionalSimulator(multilineSql, 'MySQL');
+
+  simMulti.setSql(toggleColumnConstraintInSql(simMulti.sqlCode, 'produto', 'id', 'PRIMARY KEY', true));
+  assertEqual(simMulti.schema.tables.produto.columns[0].isPk, true, '[Bateria 30 - Multi] Liga PK em id');
+  assertEqual(!!simMulti.tableErrors['produto'], false, '[Bateria 30 - Multi] Sem erro após ligar PK');
+
+  simMulti.setSql(toggleColumnConstraintInSql(simMulti.sqlCode, 'produto', 'codigo', 'UNIQUE', true));
+  simMulti.setSql(toggleColumnConstraintInSql(simMulti.sqlCode, 'produto', 'codigo', 'NOT NULL', true));
+  assertEqual(simMulti.schema.tables.produto.columns[1].unique, true, '[Bateria 30 - Multi] Liga UQ em codigo');
+  assertEqual(simMulti.schema.tables.produto.columns[1].nullable, false, '[Bateria 30 - Multi] Liga NN em codigo');
+
+  simMulti.setSql(toggleColumnConstraintInSql(simMulti.sqlCode, 'produto', 'preco', 'NOT NULL', true));
+  assertEqual(simMulti.schema.tables.produto.columns[2].nullable, false, '[Bateria 30 - Multi] Liga NN em preco DECIMAL(10,2)');
+  assertEqual(simMulti.schema.tables.produto.columns[2].type, 'DECIMAL(10,2)', '[Bateria 30 - Multi] Preserva DECIMAL(10,2)');
+
+  simMulti.setSql(toggleColumnConstraintInSql(simMulti.sqlCode, 'produto', 'codigo', 'UNIQUE', false));
+  simMulti.setSql(toggleColumnConstraintInSql(simMulti.sqlCode, 'produto', 'id', 'PRIMARY KEY', false));
+  assertEqual(simMulti.schema.tables.produto.columns[1].unique, false, '[Bateria 30 - Multi] Desliga UQ em codigo');
+  assertEqual(simMulti.schema.tables.produto.columns[1].nullable, false, '[Bateria 30 - Multi] Mantém NN ao desligar UQ');
+  assertEqual(simMulti.schema.tables.produto.columns[0].isPk, false, '[Bateria 30 - Multi] Desliga PK em id');
+  assertEqual(!!simMulti.tableErrors['produto'], false, '[Bateria 30 - Multi] Sem erro ao desligar constraints');
+
+  // 2. SQL Minificado (tudo em uma única linha)
+  const oneLineSql = `CREATE TABLE usuario (id INT, email VARCHAR(100), saldo DECIMAL(10,2));`;
+  const simOneLine = new TridirectionalSimulator(oneLineSql, 'MySQL');
+
+  simOneLine.setSql(toggleColumnConstraintInSql(simOneLine.sqlCode, 'usuario', 'id', 'PRIMARY KEY', true));
+  simOneLine.setSql(toggleColumnConstraintInSql(simOneLine.sqlCode, 'usuario', 'email', 'UNIQUE', true));
+  simOneLine.setSql(toggleColumnConstraintInSql(simOneLine.sqlCode, 'usuario', 'email', 'NOT NULL', true));
+  simOneLine.setSql(toggleColumnConstraintInSql(simOneLine.sqlCode, 'usuario', 'saldo', 'NOT NULL', true));
+
+  assertEqual(simOneLine.schema.tables.usuario.columns[0].isPk, true, '[Bateria 30 - 1 Linha] Liga PK em id');
+  assertEqual(simOneLine.schema.tables.usuario.columns[1].unique, true, '[Bateria 30 - 1 Linha] Liga UQ em email');
+  assertEqual(simOneLine.schema.tables.usuario.columns[1].nullable, false, '[Bateria 30 - 1 Linha] Liga NN em email');
+  assertEqual(simOneLine.schema.tables.usuario.columns[2].nullable, false, '[Bateria 30 - 1 Linha] Liga NN em saldo DECIMAL(10,2)');
+  assertEqual(!!simOneLine.tableErrors['usuario'], false, '[Bateria 30 - 1 Linha] Sem erro em SQL minificado');
+
+  simOneLine.setSql(toggleColumnConstraintInSql(simOneLine.sqlCode, 'usuario', 'email', 'UNIQUE', false));
+  simOneLine.setSql(toggleColumnConstraintInSql(simOneLine.sqlCode, 'usuario', 'saldo', 'NOT NULL', false));
+  assertEqual(simOneLine.schema.tables.usuario.columns[1].unique, false, '[Bateria 30 - 1 Linha] Desliga UQ em email');
+  assertEqual(simOneLine.schema.tables.usuario.columns[1].nullable, false, '[Bateria 30 - 1 Linha] Mantém NN em email');
+  assertEqual(simOneLine.schema.tables.usuario.columns[2].nullable, true, '[Bateria 30 - 1 Linha] Desliga NN em saldo');
+  assertEqual(!!simOneLine.tableErrors['usuario'], false, '[Bateria 30 - 1 Linha] Sem erro após desligar em SQL minificado');
+
+  // 3. PK Composta (1 inline -> 2 no rodapé -> 1 volta pra inline -> 0) em Multilinha
+  const compSql = `CREATE TABLE item_pedido (\n  pedido_id INT PRIMARY KEY,\n  produto_id INT,\n  qtd INT\n);`;
+  const simComp = new TridirectionalSimulator(compSql, 'MySQL');
+
+  simComp.setSql(toggleColumnConstraintInSql(simComp.sqlCode, 'item_pedido', 'produto_id', 'PRIMARY KEY', true));
+  assertEqual(simComp.sqlCode.includes('PRIMARY KEY (pedido_id, produto_id)'), true, '[Bateria 30 - PK Composta] Converte para PRIMARY KEY (pedido_id, produto_id) no rodapé');
+  assertEqual(simComp.schema.tables.item_pedido.columns[0].isPk, true, '[Bateria 30 - PK Composta] pedido_id é PK');
+  assertEqual(simComp.schema.tables.item_pedido.columns[1].isPk, true, '[Bateria 30 - PK Composta] produto_id é PK');
+  assertEqual(!!simComp.tableErrors['item_pedido'], false, '[Bateria 30 - PK Composta] Sem erro com PK composta');
+
+  simComp.setSql(toggleColumnConstraintInSql(simComp.sqlCode, 'item_pedido', 'pedido_id', 'PRIMARY KEY', false));
+  assertEqual(simComp.sqlCode.includes('PRIMARY KEY ('), false, '[Bateria 30 - PK Composta] Remove rodapé ao voltar para 1 PK');
+  assertEqual(simComp.sqlCode.includes('produto_id INT PRIMARY KEY'), true, '[Bateria 30 - PK Composta] Volta produto_id para inline PRIMARY KEY');
+  assertEqual(simComp.schema.tables.item_pedido.columns[0].isPk, false, '[Bateria 30 - PK Composta] pedido_id não é mais PK');
+  assertEqual(simComp.schema.tables.item_pedido.columns[1].isPk, true, '[Bateria 30 - PK Composta] produto_id continua PK');
+  assertEqual(!!simComp.tableErrors['item_pedido'], false, '[Bateria 30 - PK Composta] Sem erro ao voltar para 1 PK');
+
+  // 4. PK Composta em SQL Minificado (1 linha)
+  const compOneLine = `CREATE TABLE rel (a INT PRIMARY KEY, b INT);`;
+  const simCompOne = new TridirectionalSimulator(compOneLine, 'MySQL');
+  simCompOne.setSql(toggleColumnConstraintInSql(simCompOne.sqlCode, 'rel', 'b', 'PRIMARY KEY', true));
+  assertEqual(simCompOne.sqlCode.includes('PRIMARY KEY (a, b)'), true, '[Bateria 30 - PK Composta 1 Linha] Converte para PRIMARY KEY (a, b)');
+  assertEqual(simCompOne.schema.tables.rel.columns[0].isPk, true, '[Bateria 30 - PK Composta 1 Linha] a é PK');
+  assertEqual(simCompOne.schema.tables.rel.columns[1].isPk, true, '[Bateria 30 - PK Composta 1 Linha] b é PK');
+  assertEqual(!!simCompOne.tableErrors['rel'], false, '[Bateria 30 - PK Composta 1 Linha] Sem erro');
 }
 
 // ============================================================================

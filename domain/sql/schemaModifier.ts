@@ -713,5 +713,192 @@ export function removeColumnFromTableInSql(
   }
 }
 
+export type ColumnConstraintType = 'PRIMARY KEY' | 'NOT NULL' | 'UNIQUE' | 'AUTO_INCREMENT';
+
+const CONSTRAINT_REGEX_MAP: Record<ColumnConstraintType, RegExp> = {
+  'PRIMARY KEY': /\s+\bPRIMARY\s+KEY\b/i,
+  'NOT NULL': /\s+\bNOT\s+NULL\b/i,
+  'UNIQUE': /\s+\bUNIQUE\b/i,
+  'AUTO_INCREMENT': /\s+\b(?:AUTO_INCREMENT|AUTOINCREMENT)\b/i,
+};
+
+function splitTopLevelDefs(body: string): string[] {
+  const defs: string[] = [];
+  let start = 0;
+  let depth = 0;
+  let inString = false;
+  let stringChar = '';
+
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (inString) {
+      if (ch === stringChar && body[i - 1] !== '\\') inString = false;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      inString = true;
+      stringChar = ch;
+      continue;
+    }
+    if (ch === '(') {
+      depth++;
+      continue;
+    }
+    if (ch === ')') {
+      if (depth > 0) depth--;
+      continue;
+    }
+    if (ch === ',' && depth === 0) {
+      defs.push(body.slice(start, i));
+      start = i + 1;
+    }
+  }
+
+  defs.push(body.slice(start));
+  return defs.filter((d) => d.trim().length > 0);
+}
+
+function togglePrimaryKeyInTableBody(body: string, colName: string, enabled: boolean): string {
+  const isMultiline = body.includes('\n');
+  const rawDefs = splitTopLevelDefs(body);
+  const tablePkRegex = /^(?:CONSTRAINT\s+[`"']?\w+[`"']?\s+)?PRIMARY\s+KEY\s*\(([^)]+)\)\s*(?:--.*)?$/i;
+
+  const currentPks: string[] = [];
+  const addPkUnique = (name: string) => {
+    const clean = name.trim().replace(/^[`"']|[`"']$/g, '');
+    if (clean && !currentPks.some((p) => p.toLowerCase() === clean.toLowerCase())) {
+      currentPks.push(clean);
+    }
+  };
+
+  const cleanedDefs: string[] = [];
+  for (const def of rawDefs) {
+    const trimmed = def.trim();
+    const tablePkMatch = trimmed.match(tablePkRegex);
+    if (tablePkMatch) {
+      tablePkMatch[1].split(',').forEach(addPkUnique);
+      continue;
+    }
+
+    if (CONSTRAINT_REGEX_MAP['PRIMARY KEY'].test(trimmed)) {
+      const colNameMatch = trimmed.match(/^[`"']?([^`"'\s,(]+)[`"']?/);
+      if (colNameMatch) addPkUnique(colNameMatch[1]);
+      cleanedDefs.push(def.replace(CONSTRAINT_REGEX_MAP['PRIMARY KEY'], ''));
+    } else {
+      cleanedDefs.push(def);
+    }
+  }
+
+  const nextPks = enabled
+    ? (currentPks.some((p) => p.toLowerCase() === colName.toLowerCase()) ? currentPks : [...currentPks, colName])
+    : currentPks.filter((p) => p.toLowerCase() !== colName.toLowerCase());
+
+  if (nextPks.length === 1) {
+    const targetCol = nextPks[0];
+    const escapedTarget = targetCol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const targetRegex = new RegExp(`^\\s*[\`"']?${escapedTarget}[\`"']?(?=[\\s])`, 'i');
+    for (let i = 0; i < cleanedDefs.length; i++) {
+      if (targetRegex.test(cleanedDefs[i])) {
+        const trailingMatch = cleanedDefs[i].match(/(\s*(?:--.*)?)$/);
+        const trailing = trailingMatch ? trailingMatch[1] : '';
+        const content = trailing ? cleanedDefs[i].slice(0, cleanedDefs[i].length - trailing.length) : cleanedDefs[i];
+        cleanedDefs[i] = `${content} PRIMARY KEY${trailing}`;
+        break;
+      }
+    }
+  } else if (nextPks.length >= 2) {
+    const indentMatch = cleanedDefs[0]?.match(/^\r?\n?([ \t]*)/);
+    const indent = isMultiline ? (indentMatch?.[1] || '  ') : '';
+    cleanedDefs.push(`${indent}PRIMARY KEY (${nextPks.join(', ')})`);
+  }
+
+  if (isMultiline) {
+    const formatted = cleanedDefs
+      .map((d) => d.replace(/^\r?\n/, '').trimEnd())
+      .filter((t) => t.trim().length > 0)
+      .map((t, idx, arr) => (idx < arr.length - 1 ? `${t},` : t))
+      .join('\n');
+    return `\n${formatted}\n`;
+  }
+
+  return cleanedDefs.map((d) => d.trim()).filter(Boolean).join(', ');
+}
+
+export function toggleColumnConstraintInSql(
+  sql: string,
+  tableName: string,
+  colName: string,
+  constraint: ColumnConstraintType,
+  enabled: boolean
+): string {
+  if (!sql || !tableName || !colName) return sql;
+
+  const block = extractTableBlock(sql, tableName);
+  if (!block) return sql;
+
+  const { prefix, body, suffix } = block;
+
+  if (constraint === 'PRIMARY KEY') {
+    const updatedBody = togglePrimaryKeyInTableBody(body, colName, enabled);
+    return `${prefix}${updatedBody}${suffix}`;
+  }
+  const escapedCol = colName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const colStartRegex = new RegExp(`(?:^|[\\n,(;])([ \\t]*[\`"']?${escapedCol}[\`"']?[ \\t]+)`, 'i');
+  const match = body.match(colStartRegex);
+  if (!match || match.index === undefined) return sql;
+
+  const defStart = match.index + (match[0].length - match[1].length);
+  let defEnd = body.length;
+  let depth = 0;
+  let inString = false;
+  let stringChar = '';
+
+  for (let i = defStart; i < body.length; i++) {
+    const ch = body[i];
+    if (ch === '\n' || ch === ';') {
+      defEnd = i;
+      break;
+    }
+    if (inString) {
+      if (ch === stringChar && body[i - 1] !== '\\') inString = false;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      inString = true;
+      stringChar = ch;
+      continue;
+    }
+    if (ch === '(') {
+      depth++;
+      continue;
+    }
+    if (ch === ')') {
+      if (depth > 0) depth--;
+      continue;
+    }
+    if (ch === ',' && depth === 0) {
+      defEnd = i;
+      break;
+    }
+  }
+
+  const fullDef = body.slice(defStart, defEnd);
+  const trailingMatch = fullDef.match(/(\s*(?:--.*)?)$/);
+  const trailing = trailingMatch ? trailingMatch[1] : '';
+  let content = trailing ? fullDef.slice(0, fullDef.length - trailing.length) : fullDef;
+
+  const constraintRegex = CONSTRAINT_REGEX_MAP[constraint];
+  if (enabled) {
+    if (!constraintRegex.test(content)) {
+      content = `${content} ${constraint}`;
+    }
+  } else {
+    content = content.replace(constraintRegex, '');
+  }
+
+  const updatedBody = body.slice(0, defStart) + content + trailing + body.slice(defEnd);
+  return `${prefix}${updatedBody}${suffix}`;
+}
+
 
 

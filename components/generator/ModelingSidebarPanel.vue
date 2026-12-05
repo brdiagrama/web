@@ -2,7 +2,7 @@
 import { ref, computed, watch } from "vue";
 import { 
   Database, Plus, Search, ChevronRight, 
-  Key, Link, Sun, Moon, TableProperties, Trash2, X, Bot
+  Sun, Moon, TableProperties, Trash2, X, Bot
 }from "lucide-vue-next";
 import IconButton from "@/components/shared/IconButton.vue";
 import AiChatPanel from "@/components/generator/AiChatPanel.vue";
@@ -38,7 +38,8 @@ const {
   setHoveredColumn,
   renameTable, 
   renameColumn, 
-  changeColumnType, 
+  changeColumnType,
+  toggleColumnConstraint,
   addColumn,
   removeColumn,
   removeTable,
@@ -669,20 +670,6 @@ watch(
                     @mouseleave="activeColKey !== getColKey(table, colIndex) ? setHoveredColumn(null) : null"
                   >
                     <div class="column-name-cell">
-                      <template v-if="col.isPk && col.isFk">
-                        <span class="badge-pk" title="Primary Key">
-                          <Key :size="13" stroke-width="2" />
-                        </span>
-                        <span class="badge-fk" title="Foreign Key">
-                          <Link :size="12" stroke-width="2" />
-                        </span>
-                      </template>
-                      <span v-else-if="col.isPk" class="badge-pk" title="Primary Key">
-                        <Key :size="13" stroke-width="2" />
-                      </span>
-                      <span v-else-if="col.isFk" class="badge-fk" title="Foreign Key">
-                        <Link :size="12" stroke-width="2" />
-                      </span>
                       <span
                         class="column-name-input-sizer"
                         :class="{
@@ -746,17 +733,46 @@ watch(
                       </ColumnTypeAutocomplete>
                     </div>
 
-                    <!-- Badges de constraints temporariamente comentadas para manter consistência de UX até a implementação de edição interativa (Opção A) -->
-                    <!--
-                    <div 
-                      v-if="(!col.nullable && !col.isPk) || (col.unique && !col.isPk) || col.autoIncrement" 
-                      class="column-flags-cell"
-                    >
-                      <span v-if="!col.nullable && !col.isPk" class="flag-tag">NN</span>
-                      <span v-if="col.unique && !col.isPk" class="flag-tag">UQ</span>
-                      <span v-if="col.autoIncrement" class="flag-tag">AI</span>
+                    <div class="column-flags-cell">
+                      <v-tooltip text="Primary Key" location="top" :theme="isModelingDark ? 'dark' : 'light'">
+                        <template #activator="{ props: tipProps }">
+                          <button
+                            v-bind="tipProps"
+                            v-ripple
+                            type="button"
+                            class="flag-toggle-btn is-pk-btn"
+                            :class="{ 'is-active': col.isPk }"
+                            @click.stop="toggleColumnConstraint(getTableNameValue(table) || table.name, getColNameValue(table, col, colIndex), 'PRIMARY KEY', !col.isPk)"
+                          >PK</button>
+                        </template>
+                      </v-tooltip>
+
+                      <v-tooltip text="Unique" location="top" :theme="isModelingDark ? 'dark' : 'light'">
+                        <template #activator="{ props: tipProps }">
+                          <button
+                            v-bind="tipProps"
+                            v-ripple
+                            type="button"
+                            class="flag-toggle-btn is-uq-btn"
+                            :class="{ 'is-active': col.unique }"
+                            @click.stop="toggleColumnConstraint(getTableNameValue(table) || table.name, getColNameValue(table, col, colIndex), 'UNIQUE', !col.unique)"
+                          >UQ</button>
+                        </template>
+                      </v-tooltip>
+
+                      <v-tooltip text="Not Null" location="top" :theme="isModelingDark ? 'dark' : 'light'">
+                        <template #activator="{ props: tipProps }">
+                          <button
+                            v-bind="tipProps"
+                            v-ripple
+                            type="button"
+                            class="flag-toggle-btn is-nn-btn"
+                            :class="{ 'is-active': !col.nullable }"
+                            @click.stop="toggleColumnConstraint(getTableNameValue(table) || table.name, getColNameValue(table, col, colIndex), 'NOT NULL', col.nullable)"
+                          >NN</button>
+                        </template>
+                      </v-tooltip>
                     </div>
-                    -->
 
                     <v-tooltip
                       text="Excluir coluna"
@@ -766,11 +782,12 @@ watch(
                       <template #activator="{ props: tooltipProps }">
                         <button
                           v-bind="tooltipProps"
+                          type="button"
                           class="delete-column-btn"
                           aria-label="Excluir coluna"
                           @click.stop="removeColumn(table.name, col.name, colIndex)"
                         >
-                          <Trash2 :size="12" />
+                          <X :size="13" />
                         </button>
                       </template>
                     </v-tooltip>
@@ -1445,9 +1462,80 @@ watch(
   padding: 6px 12px;
   border-radius: 0;
   font-size: 12px;
-  gap: 12px;
+  gap: 8px;
   transition: background-color 0.15s ease, color 0.15s ease;
   cursor: default;
+}
+
+.column-flags-cell {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.flag-toggle-btn {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: rgba(0, 0, 0, 0.02);
+  color: var(--panel-text-muted);
+  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  font-size: 9px;
+  font-weight: 600;
+  cursor: pointer;
+  opacity: 0.4;
+  transition: opacity 0.14s ease, background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.panel-dark .flag-toggle-btn {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.column-row:hover .flag-toggle-btn {
+  opacity: 0.75;
+}
+
+.flag-toggle-btn:hover {
+  opacity: 1 !important;
+}
+
+.flag-toggle-btn:active {
+  transform: scale(0.92);
+}
+
+.flag-toggle-btn.is-active {
+  opacity: 1 !important;
+  color: #ffffff !important;
+  border-color: transparent !important;
+}
+
+.flag-toggle-btn.is-pk-btn.is-active {
+  background-color: #1abc9c;
+}
+
+.flag-toggle-btn.is-uq-btn.is-active {
+  background-color: #8b5cf6;
+}
+
+.flag-toggle-btn.is-nn-btn.is-active {
+  background-color: #f59e0b;
+}
+
+.panel-dark .flag-toggle-btn.is-uq-btn.is-active {
+  background-color: #7c3aed;
+}
+
+.panel-dark .flag-toggle-btn.is-nn-btn.is-active {
+  background-color: #d97706;
 }
 
 .column-row:hover {
@@ -1469,20 +1557,6 @@ watch(
   min-width: 90px;
   max-width: 120px;
   flex: 0 0 auto;
-}
-
-.badge-pk {
-  display: inline-flex;
-  align-items: center;
-  color: #1abc9c;
-  flex-shrink: 0;
-}
-
-.badge-fk {
-  display: inline-flex;
-  align-items: center;
-  color: #3498db;
-  flex-shrink: 0;
 }
 
 .column-row:hover,

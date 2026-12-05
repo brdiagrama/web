@@ -10,7 +10,9 @@ import {
   replaceColumnTypeInSql,
   addColumnToTableInSql,
   removeColumnFromTableInSql,
-  removeTableFromSql
+  removeTableFromSql,
+  toggleColumnConstraintInSql,
+  type ColumnConstraintType,
 } from '@/domain/sql/schemaModifier';
 import { mapSqlErrorsToTables } from '@/domain/sql/sqlLineMapper';
 
@@ -549,6 +551,14 @@ export const useDiagramStore = defineStore('diagram', {
       };
       const updatedSql = replaceColumnTypeInSql(this.sqlCode, tableName, colName, oldType, newType);
       this.setSql(updatedSql, true);
+      return true;
+    },
+
+    toggleColumnConstraint(tableName: string, colName: string, constraint: ColumnConstraintType, enabled: boolean): boolean {
+      if (!tableName || !colName) return false;
+      const updatedSql = toggleColumnConstraintInSql(this.sqlCode, tableName, colName, constraint, enabled);
+      if (updatedSql === this.sqlCode) return false;
+      this.setSql(updatedSql);
       return true;
     },
 

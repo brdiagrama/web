@@ -79,6 +79,12 @@ export function useDiagram(piniaInstance?: any) {
     store.renameColumn(tableName, oldColName, newColName, originalColName, targetColIndex);
   const changeColumnType = (tableName: string, colName: string, oldType: string, newType: string) =>
     store.changeColumnType(tableName, colName, oldType, newType);
+  const toggleColumnConstraint = (
+    tableName: string,
+    colName: string,
+    constraint: import('@/domain/sql/schemaModifier').ColumnConstraintType,
+    enabled: boolean
+  ) => store.toggleColumnConstraint(tableName, colName, constraint, enabled);
   const addColumn = (tableName: string, columnName?: string, columnType?: string) =>
     store.addColumn(tableName, columnName, columnType);
   const removeColumn = (tableName: string, colName: string, targetColIndex?: number) =>
@@ -120,6 +126,7 @@ export function useDiagram(piniaInstance?: any) {
     renameTable,
     renameColumn,
     changeColumnType,
+    toggleColumnConstraint,
     addColumn,
     removeColumn,
     removeTable,

@@ -99,6 +99,19 @@ const handleTitleInput = (event: Event) => {
   }
 };
 
+const colNameLayout = computed(() => {
+  const cols = props.table.columns || [];
+  const hasDoubleIcon = cols.some((c) => isInheritanceColumn(c) || (c.isPk && c.isFk));
+  if (hasDoubleIcon) {
+    return { x: 44, widthOffset: 58 };
+  }
+  const hasSingleIcon = cols.some((c) => c.isPk || c.isFk);
+  if (hasSingleIcon) {
+    return { x: 26, widthOffset: 40 };
+  }
+  return { x: 11, widthOffset: 25 };
+});
+
 const hoveredRowIndex = ref<number | null>(null);
 const editingColIndex = ref<number | null>(null);
 const editingColValues = ref<Record<number, { name: string; type: string; initialName: string; initialType: string }>>({});
@@ -268,28 +281,28 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
           :class="{ 'is-active': isColumnHovered(col.name) || isTableColumnHighlighted(col) || editingColIndex === colIndex }"
           style="pointer-events: none" />
 
-        <g :transform="`translate(15, ${headerHeight + 20 + colIndex * rowHeight - 12})`"
+        <g :transform="`translate(8, ${headerHeight + 20 + colIndex * rowHeight - 10})`"
           style="pointer-events: none; transform-origin: top left;">
           <template v-if="isInheritanceColumn(col) || (col.isPk && col.isFk)">
             <g class="pk-icon" style="display:inline-block;">
-              <Key :size="18" stroke-width="2" />
+              <Key :size="15" stroke-width="2" />
             </g>
-            <g class="fk-icon" style="display:inline-block; transform: translateX(22px);">
-              <Link :size="17" stroke-width="2" />
+            <g class="fk-icon" style="display:inline-block; transform: translateX(18px);">
+              <Link :size="14" stroke-width="2" />
             </g>
           </template>
 
           <g v-else-if="col.isPk && !col.isFk" class="pk-icon">
-            <Key :size="18" stroke-width="2" style="display: block;" />
+            <Key :size="15" stroke-width="2" style="display: block;" />
           </g>
           <g v-else-if="col.isFk" class="fk-icon">
-            <Link :size="17" stroke-width="2" style="display: block;" />
+            <Link :size="14" stroke-width="2" style="display: block;" />
           </g>
         </g>
 
-        <foreignObject :x="(isInheritanceColumn(col) || (col.isPk && col.isFk)) ? 60 : (col.isPk || col.isFk ? 36 : 11)"
+        <foreignObject :x="colNameLayout.x"
           :y="headerHeight + colIndex * rowHeight + 4"
-          :width="Math.max(120, tableWidth - ((isInheritanceColumn(col) || (col.isPk && col.isFk)) ? 75 : (col.isPk || col.isFk ? 50 : 25)))"
+          :width="Math.max(120, tableWidth - colNameLayout.widthOffset)"
           :height="rowHeight - 8" class="col-name-foreign"
           @mouseenter="emit('columnHover', { tableName: table.name, columnName: col.name, isPk: col.isPk, isFk: col.isFk, refTable: col.refTable, isHovering: true })">
           <div class="col-input-wrapper" xmlns="http://www.w3.org/1999/xhtml">
@@ -696,10 +709,6 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
 
 .column-neutral-hover:hover {
   fill: var(--clr-hover);
-}
-
-.column-hover-area {
-  cursor: pointer;
 }
 
 .column-highlight-bg {
