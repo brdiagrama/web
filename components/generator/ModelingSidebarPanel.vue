@@ -629,14 +629,22 @@ watch(
 
             <div class="card-meta">
               <span class="column-count">{{ table.columns.length }} campos</span>
-              <button
-                class="delete-table-btn"
-                title="Excluir tabela"
-                aria-label="Excluir tabela"
-                @click.stop="removeTable(table.name)"
+              <v-tooltip
+                text="Excluir tabela"
+                location="top"
+                :theme="isModelingDark ? 'dark' : 'light'"
               >
-                <Trash2 :size="13" />
-              </button>
+                <template #activator="{ props: tooltipProps }">
+                  <button
+                    v-bind="tooltipProps"
+                    class="delete-table-btn"
+                    aria-label="Excluir tabela"
+                    @click.stop="removeTable(table.name)"
+                  >
+                    <Trash2 :size="13" />
+                  </button>
+                </template>
+              </v-tooltip>
             </div>
           </div>
 
@@ -750,14 +758,22 @@ watch(
                     </div>
                     -->
 
-                    <button
-                      class="delete-column-btn"
-                      title="Excluir coluna"
-                      aria-label="Excluir coluna"
-                      @click.stop="removeColumn(table.name, col.name, colIndex)"
+                    <v-tooltip
+                      text="Excluir coluna"
+                      location="top"
+                      :theme="isModelingDark ? 'dark' : 'light'"
                     >
-                      <Trash2 :size="12" />
-                    </button>
+                      <template #activator="{ props: tooltipProps }">
+                        <button
+                          v-bind="tooltipProps"
+                          class="delete-column-btn"
+                          aria-label="Excluir coluna"
+                          @click.stop="removeColumn(table.name, col.name, colIndex)"
+                        >
+                          <Trash2 :size="12" />
+                        </button>
+                      </template>
+                    </v-tooltip>
                   </div>
                 </div>
 
@@ -839,7 +855,7 @@ watch(
   --panel-bg: #FFFFFF;
   --panel-surface: #F8F9FA;
   --panel-surface-elevated: #EEF0F2;
-  --panel-card-header: var(--diagram-table-header, #192747);
+  --panel-card-header: #192747;
   --panel-border: rgba(0, 0, 0, 0.08);
   --panel-text: #1F1F1F;
   --panel-text-muted: #5E6368;
@@ -1701,15 +1717,25 @@ watch(
 }
 
 .card-header:hover .delete-table-btn,
+.table-accordion-card.is-expanded .delete-table-btn,
 .column-row:hover .delete-column-btn {
   opacity: 0.65;
 }
 
-.delete-table-btn:hover,
+.delete-table-btn:hover {
+  opacity: 1 !important;
+  color: #ffffff !important;
+  background-color: rgba(255, 255, 255, 0.14) !important;
+}
+
 .delete-column-btn:hover {
   opacity: 1 !important;
-  color: #ef4444 !important;
-  background-color: rgba(239, 68, 68, 0.12) !important;
+  color: var(--panel-text) !important;
+  background-color: rgba(0, 0, 0, 0.08) !important;
+}
+
+.panel-dark .delete-column-btn:hover {
+  background-color: rgba(255, 255, 255, 0.1) !important;
 }
 </style>
 
