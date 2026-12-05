@@ -1199,12 +1199,24 @@ watch(
 }
 
 .table-accordion-card.is-error {
-  box-shadow: inset 0 0 0 1.5px #ef4444;
+  box-shadow: 0 0 0 1.5px #ef4444;
 }
 
 .table-accordion-card.is-error .table-entity-icon {
   color: #ef4444 !important;
   opacity: 1 !important;
+}
+
+.table-accordion-card.is-error.is-expanded .card-header,
+.table-accordion-card.is-error .card-header:hover {
+  background-color: #ef4444;
+  color: #ffffff;
+}
+
+.table-accordion-card.is-error.is-expanded .table-entity-icon,
+.table-accordion-card.is-error .card-header:hover .table-entity-icon {
+  color: #ffffff !important;
+  opacity: 0.9 !important;
 }
 
 .table-accordion-card .table-name-input.is-table-error {

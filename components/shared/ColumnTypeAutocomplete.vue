@@ -236,6 +236,7 @@ const handleKeydown = (event: KeyboardEvent) => {
         :style="menuStyle"
         @mousedown.prevent
         @pointerdown.stop
+        @mouseleave="highlightedIndex = -1"
       >
         <v-list density="compact" :theme="theme">
           <v-list-item
@@ -320,14 +321,24 @@ const handleKeydown = (event: KeyboardEvent) => {
   transition: background-color 0.12s ease !important;
 }
 
+.column-type-menu--dark .v-list-item {
+  color: #f0f0f0 !important;
+}
+
+.column-type-menu--light .v-list-item {
+  color: #1f1f1f !important;
+}
+
 .column-type-menu--dark .v-list-item:hover,
 .column-type-menu--dark .v-list-item.is-highlighted {
-  background-color: rgba(255, 255, 255, 0.1) !important;
+  background-color: rgba(26, 186, 156, 0.15) !important;
+  color: #1aba9c !important;
 }
 
 .column-type-menu--light .v-list-item:hover,
 .column-type-menu--light .v-list-item.is-highlighted {
-  background-color: rgba(0, 0, 0, 0.08) !important;
+  background-color: rgba(26, 186, 156, 0.12) !important;
+  color: #1aba9c !important;
 }
 
 .column-type-menu .v-list-item-title {
@@ -337,12 +348,13 @@ const handleKeydown = (event: KeyboardEvent) => {
 }
 
 .column-type-menu--dark .v-list {
-  background: #1a212e !important;
-  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  background: #1f1f1f !important;
+  border: none !important;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5) !important;
 }
 
 .column-type-menu--light .v-list {
   background: #ffffff !important;
-  border: 1px solid rgba(0, 0, 0, 0.1) !important;
+  border: none !important;
 }
 </style>
