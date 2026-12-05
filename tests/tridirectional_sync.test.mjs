@@ -1541,6 +1541,16 @@ console.log('--- Iniciando Bateria 30: Toggle de Constraints (PK, UQ, NN) em SQL
   assertEqual(simCompOne.schema.tables.rel.columns[0].isPk, true, '[Bateria 30 - PK Composta 1 Linha] a é PK');
   assertEqual(simCompOne.schema.tables.rel.columns[1].isPk, true, '[Bateria 30 - PK Composta 1 Linha] b é PK');
   assertEqual(!!simCompOne.tableErrors['rel'], false, '[Bateria 30 - PK Composta 1 Linha] Sem erro');
+
+  // 5. Excluir uma coluna que faz parte de PK composta (remove órfão e volta a outra para inline)
+  const compDeleteSql = `CREATE TABLE item_pedido (\n  pedido_id INT,\n  produto_id INT,\n  qtd INT,\n  PRIMARY KEY (pedido_id, produto_id)\n);`;
+  const simCompDel = new TridirectionalSimulator(compDeleteSql, 'MySQL');
+  simCompDel.diagram.removeColumn('item_pedido', 'pedido_id', 0);
+  assertEqual(simCompDel.sqlCode.includes('PRIMARY KEY ('), false, '[Bateria 30 - Remove Coluna PK Composta] Remove rodapé órfão');
+  assertEqual(simCompDel.sqlCode.includes('produto_id INT PRIMARY KEY'), true, '[Bateria 30 - Remove Coluna PK Composta] Volta produto_id para inline PRIMARY KEY');
+  assertEqual(simCompDel.schema.tables.item_pedido.columns.length, 2, '[Bateria 30 - Remove Coluna PK Composta] Restam 2 colunas');
+  assertEqual(simCompDel.schema.tables.item_pedido.columns[0].isPk, true, '[Bateria 30 - Remove Coluna PK Composta] produto_id permanece PK');
+  assertEqual(!!simCompDel.tableErrors['item_pedido'], false, '[Bateria 30 - Remove Coluna PK Composta] Sem erro no SQL');
 }
 
 // ============================================================================

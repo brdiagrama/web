@@ -626,7 +626,10 @@ export function removeColumnFromTableInSql(
   const block = extractTableBlock(sql, tableName);
   if (!block) return sql;
 
-  const { prefix, body, suffix } = block;
+  const { prefix, body: rawBody, suffix } = block;
+  const body = /\bPRIMARY\s+KEY\s*\(/i.test(rawBody)
+    ? togglePrimaryKeyInTableBody(rawBody, colName, false)
+    : rawBody;
   const TABLE_CONSTRAINTS = /^(?:PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE|CHECK|CONSTRAINT|INDEX|KEY)\b/i;
   const defs: Array<{ text: string }> = [];
   let dDepth = 0;
