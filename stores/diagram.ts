@@ -15,6 +15,11 @@ import {
   reorderColumnInSql,
   type ColumnConstraintType,
 } from '@/domain/sql/schemaModifier';
+import {
+  removeForeignKeyInSql,
+  updateRelationshipCardinalityInSql,
+  type EditableRelationshipCardinality,
+} from '@/domain/sql/relationshipModifier';
 import { mapSqlErrorsToTables } from '@/domain/sql/sqlLineMapper';
 
 export interface SqlProblem {
@@ -594,6 +599,34 @@ export const useDiagramStore = defineStore('diagram', {
     toggleColumnConstraint(tableName: string, colName: string, constraint: ColumnConstraintType, enabled: boolean): boolean {
       if (!tableName || !colName) return false;
       const updatedSql = toggleColumnConstraintInSql(this.sqlCode, tableName, colName, constraint, enabled);
+      if (updatedSql === this.sqlCode) return false;
+      this.setSql(updatedSql);
+      return true;
+    },
+
+    updateRelationshipCardinality(
+      fromTable: string,
+      fromCol: string,
+      cardinality: EditableRelationshipCardinality
+    ): boolean {
+      const table = this.schema.tables[fromTable];
+      if (!fromTable || !fromCol || !table) return false;
+      const currentPkCols = table.columns.filter((c) => c.isPk).map((c) => c.name);
+      const updatedSql = updateRelationshipCardinalityInSql(
+        this.sqlCode,
+        fromTable,
+        fromCol,
+        cardinality,
+        currentPkCols
+      );
+      if (updatedSql === this.sqlCode) return false;
+      this.setSql(updatedSql);
+      return true;
+    },
+
+    removeRelationship(fromTable: string, fromCol: string, toTable?: string): boolean {
+      if (!fromTable || !fromCol) return false;
+      const updatedSql = removeForeignKeyInSql(this.sqlCode, fromTable, fromCol, toTable);
       if (updatedSql === this.sqlCode) return false;
       this.setSql(updatedSql);
       return true;

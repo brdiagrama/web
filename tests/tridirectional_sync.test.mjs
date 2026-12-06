@@ -1830,6 +1830,176 @@ console.log('--- Iniciando Bateria 30: Toggle de Constraints (PK, UQ, NN) em SQL
 }
 
 // ============================================================================
+// BATERIA 34: EDIÇÃO DE CARDINALIDADE E REMOÇÃO DE RELACIONAMENTOS (FK RODAPÉ E INLINE)
+// ============================================================================
+{
+  console.log('Executando Bateria 34: Edição de cardinalidade e remoção de relacionamentos...');
+
+  const relSql = [
+    'CREATE TABLE clientes (',
+    '  id INT PRIMARY KEY,',
+    '  nome VARCHAR(100)',
+    ');',
+    '',
+    'CREATE TABLE pedidos (',
+    '  id INT PRIMARY KEY,',
+    '  -- Um Pedido pertence a um Cliente',
+    '  cliente_id INT NOT NULL,',
+    '  FOREIGN KEY (cliente_id) REFERENCES clientes(id)',
+    ');',
+  ].join('\n');
+
+  const simRel = new TridirectionalSimulator(relSql, 'MySQL');
+  assertEqual(simRel.schema.relationships.length, 1, '[Bateria 34] Detecta 1 relacionamento inicial');
+  assertEqual(simRel.schema.relationships[0].cardinality, 'zero-to-many', '[Bateria 34] Cardinalidade inicial 1:N obrigatório (zero-to-many)');
+
+  // 1:N obrigatório -> 1:1 obrigatório
+  simRel.diagram.updateRelationshipCardinality('pedidos', 'cliente_id', 'one-to-one');
+  assertEqual(simRel.schema.relationships[0].cardinality, 'one-to-one', '[Bateria 34] Converte para 1:1 obrigatório (one-to-one)');
+  assertEqual(simRel.errors.length, 0, '[Bateria 34] Zero erros após 1:1 obrigatório');
+
+  // 1:1 obrigatório -> 1:1 opcional
+  simRel.diagram.updateRelationshipCardinality('pedidos', 'cliente_id', 'zero-to-one');
+  assertEqual(simRel.schema.relationships[0].cardinality, 'zero-to-one', '[Bateria 34] Converte para 1:1 opcional (zero-to-one)');
+
+  // 1:1 opcional -> 1:N opcional
+  simRel.diagram.updateRelationshipCardinality('pedidos', 'cliente_id', 'optional-many');
+  assertEqual(simRel.schema.relationships[0].cardinality, 'optional-many', '[Bateria 34] Converte para 1:N opcional (optional-many)');
+
+  // 1:N opcional -> Herança (IS-A)
+  simRel.diagram.updateRelationshipCardinality('pedidos', 'cliente_id', 'inheritance');
+  assertEqual(simRel.schema.relationships[0].cardinality, 'inheritance', '[Bateria 34] Converte para Herança (IS-A)');
+  assertEqual(simRel.schema.tables.pedidos.isInheritance, true, '[Bateria 34] Tabela marcada como isInheritance');
+
+  // Herança -> volta para 1:N obrigatório
+  simRel.diagram.updateRelationshipCardinality('pedidos', 'cliente_id', 'zero-to-many');
+  assertEqual(simRel.schema.relationships[0].cardinality, 'zero-to-many', '[Bateria 34] Volta de Herança para 1:N obrigatório');
+
+  // Remover relacionamento (FK no rodapé)
+  simRel.diagram.removeRelationship('pedidos', 'cliente_id', 'clientes');
+  assertEqual(simRel.schema.relationships.length, 0, '[Bateria 34] Relacionamento de rodapé removido');
+  assertEqual(simRel.schema.tables.pedidos.columns.length, 2, '[Bateria 34] Colunas preservadas após remover FK');
+  assertEqual(simRel.errors.length, 0, '[Bateria 34] SQL válido após remover FK de rodapé');
+
+  // Remover relacionamento (FK inline no PostgreSQL)
+  const inlineFkSql = [
+    'CREATE TABLE usuarios (',
+    '  id SERIAL PRIMARY KEY',
+    ');',
+    '',
+    'CREATE TABLE perfis (',
+    '  id SERIAL PRIMARY KEY,',
+    '  usuario_id INT UNIQUE REFERENCES usuarios(id) ON DELETE CASCADE',
+    ');',
+  ].join('\n');
+
+  const simInline = new TridirectionalSimulator(inlineFkSql, 'PostgreSQL');
+  assertEqual(simInline.schema.relationships.length, 1, '[Bateria 34 - Inline] Detecta FK inline');
+  simInline.diagram.removeRelationship('perfis', 'usuario_id', 'usuarios');
+  assertEqual(simInline.schema.relationships.length, 0, '[Bateria 34 - Inline] Remove FK inline');
+  assertEqual(simInline.schema.tables.perfis.columns.length, 2, '[Bateria 34 - Inline] Preserva coluna usuario_id');
+  assertEqual(simInline.errors.length, 0, '[Bateria 34 - Inline] SQL válido após remover FK inline');
+}
+
+// ============================================================================
+// BATERIA 35: RESILIÊNCIA TOTAL A COMENTÁRIOS SQL (-- E /* */) EM TODAS AS OPERAÇÕES
+// ============================================================================
+{
+  console.log('Executando Bateria 35: Resiliência a comentários SQL em todas as operações...');
+
+  const heavilyCommentedSql = [
+    '-- CREATE TABLE clientes (id INT, fake VARCHAR(20));',
+    '/* CREATE TABLE pedidos (cliente_id INT, obs TEXT); */',
+    'CREATE TABLE clientes (',
+    '  -- id antigo (v1, "texto");',
+    '  id INT PRIMARY KEY,',
+    '  /* nome com virgula, parentese ) e ; */',
+    '  nome VARCHAR(100) -- nome do cliente',
+    ');',
+    '',
+    'CREATE TABLE pedidos (',
+    '  -- cliente_id comentado nao deve ser editado!',
+    '  id INT PRIMARY KEY,',
+    '  /* observacao antes de total */',
+    '  total DECIMAL(10,2),',
+    '  -- Um Pedido pertence a um Cliente (com , e ;)',
+    '  cliente_id INT NOT NULL, -- fk principal',
+    '  -- PRIMARY KEY (fake)',
+    '  FOREIGN KEY (cliente_id) REFERENCES clientes(id) -- relacao cliente',
+    ');',
+  ].join('\n');
+
+  const simC = new TridirectionalSimulator(heavilyCommentedSql, 'MySQL');
+  assertEqual(Object.keys(simC.schema.tables).join(','), 'clientes,pedidos', '[Bateria 35] Parse inicial com comentários pesados');
+  assertEqual(extractTableLineRanges(simC.sqlCode).length, 2, '[Bateria 35] extractTableLineRanges ignora CREATE TABLE comentados');
+
+  // 1. Renomear tabela clientes -> compradores sem alterar o -- CREATE TABLE clientes comentado
+  simC.diagram.renameTable('clientes', 'compradores', 'clientes');
+  assertEqual(
+    simC.sqlCode.includes('-- CREATE TABLE clientes (id INT, fake VARCHAR(20));'),
+    true,
+    '[Bateria 35 - renameTable] Preserva CREATE TABLE comentado intacto'
+  );
+  assertEqual(!!simC.schema.tables.compradores, true, '[Bateria 35 - renameTable] Tabela real renomeada para compradores');
+  assertEqual(simC.errors.length, 0, '[Bateria 35 - renameTable] Zero erros');
+
+  // 2. Alterar tipo de cliente_id sem tocar no comentário "-- cliente_id comentado..."
+  simC.diagram.changeColumnType('pedidos', 'cliente_id', 'INT', 'BIGINT');
+  assertEqual(
+    simC.sqlCode.includes('-- cliente_id comentado nao deve ser editado!'),
+    true,
+    '[Bateria 35 - changeColumnType] Comentário com nome da coluna permanece intacto'
+  );
+  assertEqual(
+    simC.schema.tables.pedidos.columns.find((c) => c.name === 'cliente_id')?.type,
+    'BIGINT',
+    '[Bateria 35 - changeColumnType] Tipo da coluna real atualizado para BIGINT'
+  );
+
+  // 3. Toggle UNIQUE na coluna cliente_id (com comentário acima e comentário inline depois)
+  simC.diagram.toggleColumnConstraint('pedidos', 'cliente_id', 'UNIQUE', true);
+  assertEqual(simC.schema.relationships[0].cardinality, 'one-to-one', '[Bateria 35 - toggle UNIQUE] Atualiza cardinalidade para one-to-one');
+  assertEqual(simC.sqlCode.includes('-- fk principal'), true, '[Bateria 35 - toggle UNIQUE] Preserva comentário inline');
+  assertEqual(simC.errors.length, 0, '[Bateria 35 - toggle UNIQUE] Zero erros');
+
+  // 4. Remover coluna "total" NÃO pode colapsar a quebra de linha e comentar "cliente_id"!
+  simC.diagram.removeColumn('pedidos', 'total');
+  assertEqual(
+    simC.schema.tables.pedidos.columns.map((c) => c.name).join(','),
+    'id,cliente_id',
+    '[Bateria 35 - removeColumn] Remover coluna não destrói coluna vizinha com comentário acima'
+  );
+  assertEqual(simC.sqlCode.includes('-- Um Pedido pertence a um Cliente'), true, '[Bateria 35 - removeColumn] Comentário acima de cliente_id preservado');
+  assertEqual(simC.errors.length, 0, '[Bateria 35 - removeColumn] Zero erros');
+
+  // 5. Adicionar coluna em pedidos (com -- PRIMARY KEY (fake) comentado antes da FK)
+  simC.diagram.addColumn('pedidos', 'status', 'VARCHAR(30)');
+  assertEqual(
+    simC.schema.tables.pedidos.columns.map((c) => c.name).join(','),
+    'id,cliente_id,status',
+    '[Bateria 35 - addColumn] Nova coluna adicionada com sucesso'
+  );
+  assertEqual(simC.errors.length, 0, '[Bateria 35 - addColumn] Zero erros após adicionar coluna com comentários');
+
+  // 6. Alterar cardinalidade para Herança e voltar, depois remover FK
+  simC.diagram.updateRelationshipCardinality('pedidos', 'cliente_id', 'inheritance');
+  assertEqual(simC.schema.relationships[0].cardinality, 'inheritance', '[Bateria 35 - Herança] Converte para Herança com comentários');
+  simC.diagram.removeRelationship('pedidos', 'cliente_id', 'compradores');
+  assertEqual(simC.schema.relationships.length, 0, '[Bateria 35 - removeRelationship] Remove FK com comentário inline');
+  assertEqual(simC.errors.length, 0, '[Bateria 35 - removeRelationship] Zero erros');
+
+  // 7. Remover tabela pedidos sem tocar no /* CREATE TABLE pedidos ... */ comentado nem quebrar em ';' de comentário
+  simC.diagram.removeTable('pedidos');
+  assertEqual(
+    simC.sqlCode.includes('/* CREATE TABLE pedidos (cliente_id INT, obs TEXT); */'),
+    true,
+    '[Bateria 35 - removeTable] Preserva CREATE TABLE pedidos comentado intacto'
+  );
+  assertEqual(Object.keys(simC.schema.tables).join(','), 'compradores', '[Bateria 35 - removeTable] Apenas compradores permanece');
+  assertEqual(simC.errors.length, 0, '[Bateria 35 - removeTable] Zero erros');
+}
+
+// ============================================================================
 // RELATÓRIO FINAL
 // ============================================================================
 console.log(`\n========================================================`);

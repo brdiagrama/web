@@ -1,4 +1,5 @@
 import type { Table } from '../models/databaseSchema';
+import { maskSqlComments, splitBodySegments } from './sqlScanner';
 
 export interface TableBlockRange {
   tableName: string;
@@ -29,46 +30,11 @@ export interface SqlErrorLocation {
 function splitTableDefinitions(
   body: string
 ): Array<{ text: string; start: number; end: number }> {
-  const defs: Array<{ text: string; start: number; end: number }> = [];
-  let depth = 0;
-  let start = 0;
-  let inString = false;
-  let stringChar = '';
-
-  for (let i = 0; i < body.length; i++) {
-    const ch = body[i];
-    if (inString) {
-      if (ch === '\n' || ch === '\r') {
-        inString = false;
-        depth = 0;
-      } else if (ch === stringChar && body[i - 1] !== '\\') {
-        inString = false;
-      }
-    } else if (ch === "'" || ch === '"' || ch === '`') {
-      inString = true;
-      stringChar = ch;
-    } else if (ch === '(') {
-      depth++;
-    } else if (ch === ')') {
-      if (depth > 0) depth--;
-    }
-
-    if (ch === ',') {
-      const rest = body.slice(i + 1);
-      const isLineEndComma = rest.search(/[\r\n]/) !== -1 &&
-        (rest.search(/[\r\n]/) < rest.search(/\S/) || rest.search(/\S/) === -1);
-
-      if ((!inString && depth === 0) || isLineEndComma) {
-        defs.push({ text: body.substring(start, i), start, end: i });
-        start = i + 1;
-        depth = 0;
-        inString = false;
-      }
-    }
-  }
-
-  defs.push({ text: body.substring(start), start, end: body.length });
-  return defs;
+  return splitBodySegments(body, { splitOnLineEndComma: true }).map((seg) => ({
+    text: seg.text,
+    start: seg.start,
+    end: seg.end,
+  }));
 }
 
 export function extractColumnRawTypesFromSql(
@@ -401,12 +367,13 @@ export function extractTableLineRanges(sql: string): TableBlockRange[] {
     return lastCachedRanges;
   }
 
+  const maskedSql = maskSqlComments(sql);
   const lineStarts = buildLineStarts(sql);
   const ranges: TableBlockRange[] = [];
   const createRegex = /\bCREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?\s+(?:[`"\[]?([^\s(`"'\].]*)[`"\]]?\.)?[`"\[]?([^\s(`"'\].]*)[`"\]]?\s*\(/gi;
 
   let match: RegExpExecArray | null;
-  while ((match = createRegex.exec(sql)) !== null) {
+  while ((match = createRegex.exec(maskedSql)) !== null) {
     const tableName = match[2] || match[1];
     const startOffset = match.index;
     const bodyStart = match.index + match[0].length;
@@ -414,44 +381,18 @@ export function extractTableLineRanges(sql: string): TableBlockRange[] {
     let depth = 1;
     let inString = false;
     let stringChar = '';
-    let inLineComment = false;
-    let inBlockComment = false;
     let endOffset = sql.length;
     let bodyEnd = sql.length;
 
-    for (let i = bodyStart; i < sql.length; i++) {
-      const ch = sql[i];
-      const nextCh = sql[i + 1] || '';
-
-      if (inLineComment) {
-        if (ch === '\n') inLineComment = false;
-        continue;
-      }
-      if (inBlockComment) {
-        if (ch === '*' && nextCh === '/') {
-          inBlockComment = false;
-          i++;
-        }
-        continue;
-      }
+    for (let i = bodyStart; i < maskedSql.length; i++) {
+      const ch = maskedSql[i];
 
       if (inString) {
         if (ch === '\n') {
           inString = false;
-        } else if (ch === stringChar && sql[i - 1] !== '\\') {
+        } else if (ch === stringChar && maskedSql[i - 1] !== '\\') {
           inString = false;
         }
-        continue;
-      }
-
-      if (ch === '-' && nextCh === '-') {
-        inLineComment = true;
-        i++;
-        continue;
-      }
-      if (ch === '/' && nextCh === '*') {
-        inBlockComment = true;
-        i++;
         continue;
       }
 
@@ -468,10 +409,10 @@ export function extractTableLineRanges(sql: string): TableBlockRange[] {
         if (depth === 0) {
           bodyEnd = i;
           let j = i + 1;
-          while (j < sql.length && (sql[j] === ' ' || sql[j] === '\t' || sql[j] === '\r' || sql[j] === '\n')) {
+          while (j < maskedSql.length && (maskedSql[j] === ' ' || maskedSql[j] === '\t' || maskedSql[j] === '\r' || maskedSql[j] === '\n')) {
             j++;
           }
-          endOffset = (sql[j] === ';') ? j + 1 : i + 1;
+          endOffset = (maskedSql[j] === ';') ? j + 1 : i + 1;
           break;
         }
       } else if (ch === ';' && depth <= 1) {

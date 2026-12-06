@@ -39,6 +39,8 @@
             :selected-tables="selectedTableNames"
             :hovered-column="hoveredColumn"
             :detail-level="detailLevel"
+            :is-selected="isRelationshipSelected(rel)"
+            @select="handleSelectRelationship"
           />
         </g>
 
@@ -84,6 +86,15 @@
       :theme="isCanvasDark ? 'dark' : 'light'"
       :activator="activeCanvasTypeContext?.activator ?? null"
       @select="handleCanvasTypeSelect"
+    />
+
+    <RelationshipEditorPopover
+      :relationship="activeEditedRelationship"
+      :position="editedRelationshipPosition"
+      :theme="isCanvasDark ? 'dark' : 'light'"
+      @close="closeRelationshipEditor"
+      @change-cardinality="handleRelationshipCardinalityChange"
+      @remove="handleRemoveActiveRelationship"
     />
 
     <Transition name="empty-state-fade">
@@ -225,6 +236,7 @@ import DiagramCanvas from "~/components/generator/DiagramCanvas.vue";
 import DiagramTableNode from "~/components/generator/DiagramTableNode.vue";
 import DiagramTableGhost from "~/components/generator/DiagramTableGhost.vue";
 import RelationshipLine from "~/components/generator/RelationshipLine.vue";
+import RelationshipEditorPopover from "~/components/generator/RelationshipEditorPopover.vue";
 import DiagramToolbar from "~/components/generator/DiagramToolbar.vue";
 import DiagramProgressLoader from "~/components/generator/DiagramProgressLoader.vue";
 import InstallButton from "~/components/shared/InstallButton.vue";
@@ -244,7 +256,7 @@ const {
   tables, relationships, positions, edgeOffsets, 
   selectedTableNames, hoveredColumn, tableOrder,
   commitStampPlacement, draftTableNames, draftColumnNames, draftColumnTypes, tableErrors,
-  renameTable, renameColumn, changeColumnType
+  renameTable, renameColumn, changeColumnType, updateRelationshipCardinality, removeRelationship
 } = useDiagram();
 
 const handleTableRename = (previousName, newName, originalName) => {
@@ -291,6 +303,62 @@ const handleCanvasTypeSelect = (selectedType) => {
   const ctx = activeCanvasTypeContext.value;
   if (!ctx) return;
   ctx.onSelect?.(selectedType);
+};
+
+const editedRelationshipKey = ref(null);
+const editedRelationshipPosition = ref(null);
+
+const activeEditedRelationship = computed(() => {
+  const key = editedRelationshipKey.value;
+  if (!key || !relationships.value) return null;
+  return (
+    relationships.value.find(
+      (r) =>
+        r.fromTable === key.fromTable &&
+        r.fromCol === key.fromCol &&
+        r.toTable === key.toTable &&
+        r.toCol === key.toCol
+    ) || null
+  );
+});
+
+const isRelationshipSelected = (rel) => {
+  const key = editedRelationshipKey.value;
+  if (!key) return false;
+  return (
+    rel.fromTable === key.fromTable &&
+    rel.fromCol === key.fromCol &&
+    rel.toTable === key.toTable &&
+    rel.toCol === key.toCol
+  );
+};
+
+const handleSelectRelationship = ({ relationship, position }) => {
+  editedRelationshipKey.value = {
+    fromTable: relationship.fromTable,
+    fromCol: relationship.fromCol,
+    toTable: relationship.toTable,
+    toCol: relationship.toCol,
+  };
+  editedRelationshipPosition.value = position;
+};
+
+const closeRelationshipEditor = () => {
+  editedRelationshipKey.value = null;
+  editedRelationshipPosition.value = null;
+};
+
+const handleRelationshipCardinalityChange = (cardinality) => {
+  const rel = activeEditedRelationship.value;
+  if (!rel) return;
+  updateRelationshipCardinality(rel.fromTable, rel.fromCol, cardinality);
+};
+
+const handleRemoveActiveRelationship = () => {
+  const rel = activeEditedRelationship.value;
+  if (!rel) return;
+  removeRelationship(rel.fromTable, rel.fromCol, rel.toTable);
+  closeRelationshipEditor();
 };
 
 const getTableDisplayName = (tableName) => {
