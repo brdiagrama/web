@@ -24,6 +24,7 @@
     bottom: calc(72px + env(safe-area-inset-bottom, 0px));
     left: 12px;
     max-width: none;
+    z-index: 60;
   }
 
   .app .main-content .canvas-empty-content {

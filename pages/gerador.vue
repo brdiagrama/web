@@ -544,7 +544,7 @@ const exportDiagramSVG = () => {
       <!-- Aviso Flutuante / Toast Persistente de Atualização (Canto Inferior Esquerdo) -->
       <transition name="fade-slide">
         <div
-          v-if="isBetaNoticeVisible"
+          v-if="isBetaNoticeVisible && (!isMobile || activeTab === 'diagram')"
           class="canvas-beta-toast"
           role="status"
           aria-live="polite"
