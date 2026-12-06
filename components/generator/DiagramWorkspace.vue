@@ -65,6 +65,7 @@
             :draft-columns="draftColumnNames"
             :draft-column-types="draftColumnTypes"
             :detail-level="detailLevel"
+            :is-connecting="Boolean(connectionDraft)"
             @start-drag="startDrag"
             @select-table="(tableName) => diagramStore.selectTable(tableName, false)"
             @rename="handleTableRename"
@@ -74,7 +75,21 @@
             @open-type-autocomplete="handleCanvasOpenTypeAutocomplete"
             @close-type-autocomplete="handleCanvasCloseTypeAutocomplete"
             @type-keydown="handleCanvasTypeKeydown"
+            @start-connect="handleStartConnect"
+            @hover-connect-target="handleHoverConnectTarget"
           />
+        </g>
+
+        <!-- Pré-visualização de conexão de relacionamento -->
+        <g
+          v-if="connectionDraft"
+          class="connection-draft-layer"
+          :class="{ 'is-snapped': Boolean(connectionDraft.target) }"
+          style="pointer-events: none"
+        >
+          <path :d="connectionDraftPath" class="connection-draft-line" />
+          <circle :cx="connectionDraftStart.x" :cy="connectionDraftStart.y" r="4.5" class="connection-draft-dot" />
+          <circle :cx="connectionDraftEnd.x" :cy="connectionDraftEnd.y" r="4.5" class="connection-draft-dot" />
         </g>
       </g>
     </DiagramCanvas>
@@ -245,6 +260,7 @@ import ColumnTypeAutocomplete from "~/components/shared/ColumnTypeAutocomplete.v
 import { useDiagram } from "@/composables/useDiagram";
 import { useDiagramStore } from "@/stores/diagram";
 import { calculateTableWidth, calculateTableHeight } from "@/domain/diagram/tableDimensions";
+import { calculateRelationshipPath } from "@/domain/diagram/pathRouter";
 import { exportSvg, exportPng } from "@/utils/diagramExporter";
 import { toastError, toastSuccess } from "@/services/toastService";
 import { useGeneratorTheme } from "@/composables/useGeneratorTheme";
@@ -257,7 +273,7 @@ const {
   tables, relationships, positions, edgeOffsets, 
   selectedTableNames, hoveredColumn, tableOrder,
   commitStampPlacement, draftTableNames, draftColumnNames, draftColumnTypes, tableErrors,
-  renameTable, renameColumn, changeColumnType, updateRelationshipCardinality, removeRelationship
+  renameTable, renameColumn, changeColumnType, updateRelationshipCardinality, addRelationship, removeRelationship
 } = useDiagram();
 
 const handleTableRename = (previousName, newName, originalName) => {
@@ -368,6 +384,169 @@ const handleRemoveActiveRelationship = () => {
   if (!rel) return;
   removeRelationship(rel.fromTable, rel.fromCol, rel.toTable);
   closeRelationshipEditor();
+};
+
+// Conexão visual de relacionamentos (arrastar handle da coluna até outra coluna)
+const connectionDraft = ref(null);
+let connectMoveRafId = null;
+let latestConnectClient = { x: 0, y: 0 };
+
+const resolveSnappedEndpoints = (draft) => {
+  const fromTable = tables.value?.[draft.fromTable];
+  const toTable = draft.target ? tables.value?.[draft.target.tableName] : null;
+  const fromPos = positions.value?.[draft.fromTable];
+  const toPos = draft.target ? positions.value?.[draft.target.tableName] : null;
+  if (!fromTable || !toTable || !fromPos || !toPos) return null;
+
+  const fromWidth = tableDimensionsMap.value[draft.fromTable]?.width || 220;
+  const toWidth = tableDimensionsMap.value[draft.target.tableName]?.width || 220;
+  const gap = 40;
+
+  let startX;
+  let endX;
+  if (fromPos.x + fromWidth + gap < toPos.x) {
+    startX = fromPos.x + fromWidth;
+    endX = toPos.x;
+  } else if (fromPos.x > toPos.x + toWidth + gap) {
+    startX = fromPos.x;
+    endX = toPos.x + toWidth;
+  } else {
+    startX = fromPos.x + fromWidth;
+    endX = toPos.x + toWidth;
+  }
+
+  return {
+    startX,
+    startY: draft.startY,
+    endX,
+    endY: draft.target.y,
+    path: calculateRelationshipPath(
+      fromTable,
+      fromPos,
+      toTable,
+      toPos,
+      { fromCol: draft.fromCol, toCol: draft.target.columnName },
+      { fromTableWidth: fromWidth, toTableWidth: toWidth, headerHeight, rowHeight }
+    ),
+  };
+};
+
+const connectionDraftStart = computed(() => {
+  const draft = connectionDraft.value;
+  if (!draft) return { x: 0, y: 0 };
+  const snapped = resolveSnappedEndpoints(draft);
+  if (snapped) return { x: snapped.startX, y: snapped.startY };
+  return { x: draft.startX, y: draft.startY };
+});
+
+const connectionDraftEnd = computed(() => {
+  const draft = connectionDraft.value;
+  if (!draft) return { x: 0, y: 0, side: "left" };
+  const snapped = resolveSnappedEndpoints(draft);
+  if (snapped) return { x: snapped.endX, y: snapped.endY, side: "left" };
+  return {
+    x: draft.currentX,
+    y: draft.currentY,
+    side: draft.currentX >= draft.startX ? "left" : "right",
+  };
+});
+
+const connectionDraftPath = computed(() => {
+  const draft = connectionDraft.value;
+  if (!draft) return "";
+  const snapped = resolveSnappedEndpoints(draft);
+  if (snapped) return snapped.path;
+  const end = connectionDraftEnd.value;
+  const dx = Math.max(45, Math.abs(end.x - draft.startX) * 0.45);
+  const c1x = draft.startX + (draft.startSide === "right" ? dx : -dx);
+  const c2x = end.x + (end.side === "right" ? dx : -dx);
+  return `M ${draft.startX} ${draft.startY} C ${c1x} ${draft.startY}, ${c2x} ${end.y}, ${end.x} ${end.y}`;
+});
+
+const cleanupConnectionDrag = () => {
+  if (connectMoveRafId !== null) {
+    cancelAnimationFrame(connectMoveRafId);
+    connectMoveRafId = null;
+  }
+  window.removeEventListener("pointermove", onConnectPointerMove);
+  window.removeEventListener("pointerup", onConnectPointerUp);
+  window.removeEventListener("pointercancel", onConnectCancel);
+  window.removeEventListener("keydown", onConnectKeydown);
+  document.body.style.userSelect = "";
+};
+
+const onConnectPointerMove = (e) => {
+  latestConnectClient = { x: e.clientX, y: e.clientY };
+  if (connectMoveRafId !== null) return;
+
+  connectMoveRafId = requestAnimationFrame(() => {
+    connectMoveRafId = null;
+    if (!connectionDraft.value) return;
+    const svgEl = diagramCanvasRef.value?.svgRoot;
+    const panZoom = diagramCanvasRef.value?.panZoomInstance;
+    if (!svgEl || !panZoom) return;
+
+    const rect = svgEl.getBoundingClientRect();
+    const pan = panZoom.getPan();
+    const zoom = panZoom.getZoom();
+    connectionDraft.value.currentX = (latestConnectClient.x - rect.left - pan.x) / zoom;
+    connectionDraft.value.currentY = (latestConnectClient.y - rect.top - pan.y) / zoom;
+  });
+};
+
+const onConnectPointerUp = () => {
+  const draft = connectionDraft.value;
+  cleanupConnectionDrag();
+  connectionDraft.value = null;
+
+  if (!draft?.target) return;
+  const { target } = draft;
+  if (target.tableName === draft.fromTable && target.columnName === draft.fromCol) return;
+
+  // Só coloca a FK na origem (A) quando A não é PK e o alvo (B) é PK;
+  // nos demais casos (A é PK, ambas são PK ou nenhuma é PK), segue a direção A -> B (FK em B)
+  if (!draft.fromIsPk && target.isPk) {
+    addRelationship(draft.fromTable, draft.fromCol, target.tableName, target.columnName);
+  } else {
+    addRelationship(target.tableName, target.columnName, draft.fromTable, draft.fromCol);
+  }
+};
+
+const onConnectCancel = () => {
+  cleanupConnectionDrag();
+  connectionDraft.value = null;
+};
+
+const onConnectKeydown = (e) => {
+  if (e.key === "Escape") {
+    onConnectCancel();
+  }
+};
+
+const handleStartConnect = ({ tableName, columnName, isPk, side, x, y, event }) => {
+  closeRelationshipEditor();
+  connectionDraft.value = {
+    fromTable: tableName,
+    fromCol: columnName,
+    fromIsPk: isPk,
+    startSide: side,
+    startX: x,
+    startY: y,
+    currentX: x,
+    currentY: y,
+    target: null,
+  };
+  latestConnectClient = { x: event.clientX, y: event.clientY };
+  document.body.style.userSelect = "none";
+  window.addEventListener("pointermove", onConnectPointerMove);
+  window.addEventListener("pointerup", onConnectPointerUp);
+  window.addEventListener("pointercancel", onConnectCancel);
+  window.addEventListener("keydown", onConnectKeydown);
+};
+
+const handleHoverConnectTarget = (target) => {
+  if (!connectionDraft.value) return;
+  connectionDraft.value.target = target;
 };
 
 const getTableDisplayName = (tableName) => {
@@ -544,6 +723,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  cleanupConnectionDrag();
   if (stampMoveRafId !== null) {
     cancelAnimationFrame(stampMoveRafId);
     stampMoveRafId = null;
@@ -939,6 +1119,40 @@ defineExpose({
 .relationships-layer,
 .tables-layer {
   isolation: isolate;
+}
+
+.connection-draft-line {
+  fill: none;
+  stroke: var(--diagram-line-active, #192747);
+  stroke-width: 2px;
+  stroke-dasharray: 6 4;
+  opacity: 0.72;
+  transition: opacity 0.14s ease, stroke-width 0.14s ease;
+  animation: draftDashFlow 0.6s linear infinite;
+}
+
+.connection-draft-layer.is-snapped .connection-draft-line {
+  stroke-width: 2.5px;
+  opacity: 1;
+}
+
+.connection-draft-dot {
+  fill: var(--diagram-line-active, #192747);
+  stroke: var(--diagram-table-bg, #ffffff);
+  stroke-width: 1.5px;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.14s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.connection-draft-layer.is-snapped .connection-draft-dot {
+  transform: scale(1.18);
+}
+
+@keyframes draftDashFlow {
+  to {
+    stroke-dashoffset: -10;
+  }
 }
 
 .install-button-wrapper {

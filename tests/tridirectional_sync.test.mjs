@@ -2026,6 +2026,56 @@ console.log('--- Iniciando Bateria 30: Toggle de Constraints (PK, UQ, NN) em SQL
 }
 
 // ============================================================================
+// BATERIA 36: CRIAÇÃO VISUAL DE RELACIONAMENTOS (addRelationship / addForeignKeyInSql)
+// ============================================================================
+{
+  console.log('Executando Bateria 36: Criação de relacionamentos (addRelationship)...');
+
+  const baseSql = [
+    'CREATE TABLE categorias (',
+    '  id INT PRIMARY KEY,',
+    '  nome VARCHAR(80)',
+    ');',
+    '',
+    'CREATE TABLE produtos (',
+    '  id INT PRIMARY KEY,',
+    '  categoria_id INT NOT NULL -- fk pendente',
+    ');',
+  ].join('\n');
+
+  const simAdd = new TridirectionalSimulator(baseSql, 'MySQL');
+  assertEqual(simAdd.schema.relationships.length, 0, '[Bateria 36] Inicia sem relacionamentos');
+
+  const added = simAdd.diagram.addRelationship('produtos', 'categoria_id', 'categorias', 'id');
+  assertEqual(added, true, '[Bateria 36] Adiciona FOREIGN KEY no rodapé');
+  assertEqual(simAdd.schema.relationships.length, 1, '[Bateria 36] Detecta novo relacionamento no schema');
+  assertEqual(simAdd.schema.relationships[0].cardinality, 'zero-to-many', '[Bateria 36] Cardinalidade 1:0..N (NOT NULL)');
+  assertEqual(simAdd.sqlCode.includes('categoria_id INT NOT NULL, -- fk pendente'), true, '[Bateria 36] Vírgula inserida antes do comentário inline');
+  assertEqual(simAdd.errors.length, 0, '[Bateria 36] Zero erros');
+
+  // Impede duplicata idêntica
+  const dup = simAdd.diagram.addRelationship('produtos', 'categoria_id', 'categorias', 'id');
+  assertEqual(dup, false, '[Bateria 36] Não duplica FOREIGN KEY já existente');
+  assertEqual(simAdd.schema.relationships.length, 1, '[Bateria 36] Continua com 1 relacionamento');
+
+  // SQL em uma única linha (minificado)
+  const oneLineSql = 'CREATE TABLE a (id INT PRIMARY KEY); CREATE TABLE b (id INT PRIMARY KEY, a_id INT);';
+  const simOneLine = new TridirectionalSimulator(oneLineSql, 'MySQL');
+  simOneLine.diagram.addRelationship('b', 'a_id', 'a', 'id');
+  assertEqual(simOneLine.schema.relationships.length, 1, '[Bateria 36 - 1 Linha] Adiciona FK em SQL minificado');
+  assertEqual(simOneLine.errors.length, 0, '[Bateria 36 - 1 Linha] Zero erros');
+
+  // Relacionamento cíclico (A <-> B) + autoAlignLayout não pode entrar em loop infinito
+  const cyclicSql = [
+    'CREATE TABLE a (id INT PRIMARY KEY, b_id INT, FOREIGN KEY (b_id) REFERENCES b(id));',
+    'CREATE TABLE b (id INT PRIMARY KEY, a_id INT, FOREIGN KEY (a_id) REFERENCES a(id));',
+  ].join('\n');
+  const simCyclic = new TridirectionalSimulator(cyclicSql, 'MySQL');
+  simCyclic.store.autoAlignLayout();
+  assertEqual(Boolean(simCyclic.store.positions.a && simCyclic.store.positions.b), true, '[Bateria 36 - Ciclo] autoAlignLayout posiciona ciclo A <-> B sem travar');
+}
+
+// ============================================================================
 // RELATÓRIO FINAL
 // ============================================================================
 console.log(`\n========================================================`);

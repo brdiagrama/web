@@ -90,6 +90,8 @@ export function useDiagram(piniaInstance?: any) {
     fromCol: string,
     cardinality: import('@/domain/sql/relationshipModifier').EditableRelationshipCardinality
   ) => store.updateRelationshipCardinality(fromTable, fromCol, cardinality);
+  const addRelationship = (fromTable: string, fromCol: string, toTable: string, toCol: string) =>
+    store.addRelationship(fromTable, fromCol, toTable, toCol);
   const removeRelationship = (fromTable: string, fromCol: string, toTable?: string) =>
     store.removeRelationship(fromTable, fromCol, toTable);
   const addColumn = (tableName: string, columnName?: string, columnType?: string) =>
@@ -139,6 +141,7 @@ export function useDiagram(piniaInstance?: any) {
     changeColumnType,
     toggleColumnConstraint,
     updateRelationshipCardinality,
+    addRelationship,
     removeRelationship,
     addColumn,
     removeColumn,

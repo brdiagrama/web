@@ -16,6 +16,7 @@ import {
   type ColumnConstraintType,
 } from '@/domain/sql/schemaModifier';
 import {
+  addForeignKeyInSql,
   removeForeignKeyInSql,
   updateRelationshipCardinalityInSql,
   type EditableRelationshipCardinality,
@@ -621,6 +622,14 @@ export const useDiagramStore = defineStore('diagram', {
         currentPkCols,
         currentFkCols
       );
+      if (updatedSql === this.sqlCode) return false;
+      this.setSql(updatedSql);
+      return true;
+    },
+
+    addRelationship(fromTable: string, fromCol: string, toTable: string, toCol: string): boolean {
+      if (!fromTable || !fromCol || !toTable || !toCol) return false;
+      const updatedSql = addForeignKeyInSql(this.sqlCode, fromTable, fromCol, toTable, toCol);
       if (updatedSql === this.sqlCode) return false;
       this.setSql(updatedSql);
       return true;

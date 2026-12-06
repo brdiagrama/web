@@ -299,8 +299,9 @@ onBeforeUnmount(() => {
   --rel-text: #1f1f1f;
   --rel-shadow: 0 12px 28px rgba(0, 0, 0, 0.14);
   --rel-muted: #5e6368;
-  --rel-surface: #f1f3f4;
-  --rel-surface-hover: #e5e7eb;
+  --rel-surface: #eceff2;
+  --rel-row-hover: rgba(0, 0, 0, 0.035);
+  --rel-surface-hover: #e2e6ea;
   --rel-border: rgba(0, 0, 0, 0.08);
   --rel-arrow-color: #192747;
   --rel-active-bg: rgba(52, 152, 219, 0.12);
@@ -313,8 +314,9 @@ onBeforeUnmount(() => {
   --rel-text: #f0f0f0;
   --rel-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
   --rel-muted: #9aa0a6;
-  --rel-surface: #2d2d2d;
-  --rel-surface-hover: #383838;
+  --rel-surface: #303030;
+  --rel-row-hover: rgba(255, 255, 255, 0.045);
+  --rel-surface-hover: #3d3d3d;
   --rel-border: rgba(255, 255, 255, 0.08);
   --rel-arrow-color: #4facfe;
   --rel-active-bg: rgba(79, 172, 254, 0.14);
@@ -458,7 +460,11 @@ onBeforeUnmount(() => {
 }
 
 .rel-option-row:hover {
-  background: var(--rel-surface);
+  background: var(--rel-row-hover);
+}
+
+.rel-option-row:not(.is-active):not(.is-disabled):hover .rel-option-badge {
+  background: var(--rel-surface-hover);
 }
 
 .rel-option-row:active {
