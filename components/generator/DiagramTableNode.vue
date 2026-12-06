@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, computed } from "vue";
+import { ref, watch, computed, onMounted } from "vue";
 import { Key, Link } from "lucide-vue-next";
 import type { Table, Column } from "@/domain/models/databaseSchema";
 import { sanitizeInlineInput, restoreCursorPosition, collapseSelectionAtClick } from "@/utils/inlineInputHelper";
@@ -12,6 +12,7 @@ const props = withDefaults(
     x: number;
     y: number;
     isSelected: boolean;
+    isDragging?: boolean;
     isPanMode: boolean;
     headerHeight: number;
     rowHeight: number;
@@ -22,9 +23,12 @@ const props = withDefaults(
     draftColumns?: Record<string, string>;
     draftColumnTypes?: Record<string, string>;
     detailLevel?: 'full' | 'simplified';
+    isConnecting?: boolean;
   }>(),
   {
     detailLevel: 'full',
+    isConnecting: false,
+    isDragging: false,
   }
 );
 
@@ -51,6 +55,23 @@ const emit = defineEmits<{
   }): void;
   (e: 'closeTypeAutocomplete'): void;
   (e: 'typeKeydown', event: KeyboardEvent): void;
+  (e: 'startConnect', payload: {
+    tableName: string;
+    columnName: string;
+    isPk: boolean;
+    side: 'left' | 'right';
+    x: number;
+    y: number;
+    event: PointerEvent;
+  }): void;
+  (e: 'hoverConnectTarget', payload: {
+    tableName: string;
+    columnName: string;
+    isPk: boolean;
+    leftX: number;
+    rightX: number;
+    y: number;
+  } | null): void;
 }>();
 
 const isInheritanceColumn = (col: Column) => {
@@ -69,6 +90,13 @@ const isTableColumnHighlighted = (column: Column) => {
   if (props.selectedTablesCount <= 1) return false;
   return props.isSelected && (column.isPk || column.isFk);
 };
+
+const isEntering = ref(true);
+onMounted(() => {
+  setTimeout(() => {
+    isEntering.value = false;
+  }, 180);
+});
 
 const handleDragStart = (event: PointerEvent | MouseEvent) => {
   if (event.button === 0 || event.button === undefined) {
@@ -244,6 +272,45 @@ const handleColumnTypeInputWithMenu = (col: Column, colIndex: number, event: Eve
   emitOpenTypeMenu(col, colIndex, event);
 };
 
+const handleColumnRowEnter = (col: Column, colIndex: number) => {
+  hoveredRowIndex.value = colIndex;
+  if (props.isConnecting) {
+    emit('hoverConnectTarget', {
+      tableName: props.table.name,
+      columnName: col.name,
+      isPk: !!col.isPk,
+      leftX: props.x,
+      rightX: props.x + props.tableWidth,
+      y: props.y + props.headerHeight + colIndex * props.rowHeight + props.rowHeight / 2,
+    });
+  }
+};
+
+const handleColumnRowLeave = (colIndex: number) => {
+  if (hoveredRowIndex.value === colIndex) {
+    hoveredRowIndex.value = null;
+  }
+  if (props.isConnecting) {
+    emit('hoverConnectTarget', null);
+  }
+};
+
+const isConnectHandleVisible = (colIndex: number) =>
+  !props.isConnecting && hoveredRowIndex.value === colIndex;
+
+const handleConnectHandleDown = (col: Column, colIndex: number, side: 'left' | 'right', event: PointerEvent) => {
+  if (event.button !== 0) return;
+  emit('startConnect', {
+    tableName: props.table.name,
+    columnName: col.name,
+    isPk: !!col.isPk,
+    side,
+    x: side === 'left' ? props.x : props.x + props.tableWidth,
+    y: props.y + props.headerHeight + colIndex * props.rowHeight + props.rowHeight / 2,
+    event,
+  });
+};
+
 const handleColumnBlur = (col: Column, colIndex: number) => {
   const currentVal = editingColValues.value[colIndex];
   if (currentVal) {
@@ -264,9 +331,11 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
 <template>
   <g :transform="`translate(${x}, ${y})`" class="table-group" :class="{
     selected: isSelected,
+    'is-dragging': isDragging,
+    'is-entering': isEntering,
     'is-error': !!errorMessage,
     'is-simplified': detailLevel === 'simplified'
-  }" :style="{ cursor: isPanMode ? 'grab' : 'move' }" @pointerdown="handleDragStart">
+  }" :style="{ cursor: isPanMode ? 'grab' : (isDragging ? 'grabbing' : 'move') }" @pointerdown="handleDragStart">
     <title v-if="errorMessage">{{ errorMessage }}</title>
     <rect :width="tableWidth" :height="tableHeight" class="table-bg" :class="{ selected: isSelected }" rx="6" />
 
@@ -290,8 +359,8 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
 
     <!-- Modo Completo (Zoom Normal ou Exportação) -->
     <template v-if="detailLevel === 'full'">
-      <g v-for="(col, colIndex) in table.columns" :key="colIndex" @mouseenter="hoveredRowIndex = colIndex"
-        @mouseleave="hoveredRowIndex === colIndex ? hoveredRowIndex = null : null">
+      <g v-for="(col, colIndex) in table.columns" :key="colIndex" @mouseenter="handleColumnRowEnter(col, colIndex)"
+        @mouseleave="handleColumnRowLeave(colIndex)">
         <rect v-if="!col.isPk && !col.isFk" :x="0" :y="headerHeight + colIndex * rowHeight" :width="tableWidth"
           :height="rowHeight"
           :fill="hoveredRowIndex === colIndex || isColumnHovered(col.name) || editingColIndex === colIndex ? 'var(--clr-hover)' : 'transparent'"
@@ -395,12 +464,41 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
     </template>
 
     <rect :width="tableWidth" :height="tableHeight" class="table-rect" :class="{ selected: isSelected }" rx="6" />
+
+    <!-- Handles de conexão acima da borda da tabela -->
+    <template v-if="detailLevel === 'full'">
+      <template v-for="(col, colIndex) in table.columns" :key="`handle_${colIndex}`">
+        <circle
+          :cx="0"
+          :cy="headerHeight + colIndex * rowHeight + rowHeight / 2"
+          r="4.5"
+          class="col-connect-handle"
+          :class="{ 'is-visible': isConnectHandleVisible(colIndex) }"
+          @mouseenter="handleColumnRowEnter(col, colIndex)"
+          @mouseleave="handleColumnRowLeave(colIndex)"
+          @pointerdown.stop="handleConnectHandleDown(col, colIndex, 'left', $event)"
+        />
+        <circle
+          :cx="tableWidth"
+          :cy="headerHeight + colIndex * rowHeight + rowHeight / 2"
+          r="4.5"
+          class="col-connect-handle"
+          :class="{ 'is-visible': isConnectHandleVisible(colIndex) }"
+          @mouseenter="handleColumnRowEnter(col, colIndex)"
+          @mouseleave="handleColumnRowLeave(colIndex)"
+          @pointerdown.stop="handleConnectHandleDown(col, colIndex, 'right', $event)"
+        />
+      </template>
+    </template>
   </g>
 </template>
 
 <style scoped>
 .table-group {
   user-select: none;
+}
+
+.table-group.is-entering {
   animation: tableNodeFadeIn 0.16s ease-out;
 }
 
@@ -440,6 +538,11 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
 .table-bg.selected,
 .table-group.selected:hover .table-bg {
   filter: drop-shadow(0 0 2px var(--diagram-table-shadow-selected, rgba(59, 130, 246, 0.3))) drop-shadow(0 0 4px var(--diagram-table-shadow-selected, rgba(59, 130, 246, 0.35)));
+}
+
+.table-group.is-dragging .table-bg,
+.table-group.is-dragging:hover .table-bg {
+  filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.24)) drop-shadow(0 4px 8px rgba(0, 0, 0, 0.14));
 }
 
 .table-group.selected .table-rect,
@@ -817,5 +920,29 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
 .column-skeleton-line.skeleton-fk {
   fill: var(--diagram-col-border-fk);
   opacity: 0.55;
+}
+
+.col-connect-handle {
+  fill: var(--diagram-table-bg, #ffffff);
+  stroke: var(--diagram-table-header, #192747);
+  stroke-width: 1.8px;
+  cursor: crosshair;
+  opacity: 0;
+  pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0.75);
+  transition: opacity 0.14s ease, transform 0.14s cubic-bezier(0.2, 0, 0, 1), fill 0.14s ease;
+}
+
+.col-connect-handle.is-visible {
+  opacity: 1;
+  pointer-events: all;
+  transform: scale(1);
+}
+
+.col-connect-handle:hover {
+  fill: var(--diagram-table-header, #192747);
+  transform: scale(1.25);
 }
 </style>

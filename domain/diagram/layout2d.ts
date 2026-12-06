@@ -75,10 +75,12 @@ export function generateLayout(
     queue.push(root);
   }
 
-  // BFS para espalhar níveis a partir das raízes
+  // BFS para espalhar níveis a partir das raízes (protegido contra ciclos A <-> B)
+  const maxLevel = Math.max(0, totalTables - 1);
   while (queue.length > 0) {
     const current = queue.shift()!;
     const currentLevel = levels[current];
+    if (currentLevel >= maxLevel) continue;
 
     for (const neighbor of adjacency[current]) {
       const nextLevel = currentLevel + 1;

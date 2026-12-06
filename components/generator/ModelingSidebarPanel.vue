@@ -641,11 +641,6 @@ const onColumnDragEnd = () => {
   }
 
   const targetDeltaY = (drag.toIndex - drag.fromIndex) * drag.rowHeight;
-  if (Math.abs(drag.deltaY - targetDeltaY) < 1) {
-    commitColumnReorder(drag.tableName, drag.fromIndex, drag.toIndex);
-    return;
-  }
-
   drag.isSettling = true;
   drag.deltaY = targetDeltaY;
   const { tableName, fromIndex, toIndex } = drag;
@@ -1997,7 +1992,7 @@ watch(
   margin-top: 0;
 }
 
-.columns-table-view.is-committing-reorder *:not(.column-drag-handle) {
+.columns-table-view.is-committing-reorder *:not(.column-drag-handle.is-hidden) {
   transition: none !important;
 }
 
@@ -2044,13 +2039,14 @@ watch(
   transition: box-shadow 0.15s ease;
 }
 
-.column-row.is-dragging.is-settling {
-  box-shadow: 0 0 0 rgba(0, 0, 0, 0);
-  transition: transform 0.16s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.16s ease;
-}
-
 .panel-dark .column-row.is-dragging {
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+
+.column-row.is-dragging.is-settling,
+.panel-dark .column-row.is-dragging.is-settling {
+  box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+  transition: transform 0.16s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.16s ease;
 }
 
 .column-row.is-drag-sibling {

@@ -1,5 +1,6 @@
 import { extractTableBlock, toggleColumnConstraintInSql } from './schemaModifier';
 import {
+  appendCommaBeforeTrailingComment,
   escapeRegExp,
   extractLeadingIdentifier,
   maskSqlComments,
@@ -135,4 +136,59 @@ export function updateRelationshipCardinalityInSql(
   updatedSql = toggleColumnConstraintInSql(updatedSql, fromTable, fromCol, 'NOT NULL', shouldBeNotNull);
 
   return updatedSql;
+}
+
+/**
+ * Adiciona uma constraint FOREIGN KEY no rodapé da tabela de origem,
+ * compatível com todos os dialetos SQL e preservando comentários e formatação.
+ */
+export function addForeignKeyInSql(
+  sql: string,
+  fromTable: string,
+  fromCol: string,
+  toTable: string,
+  toCol: string
+): string {
+  if (!sql || !fromTable || !fromCol || !toTable || !toCol) return sql;
+
+  const block = extractTableBlock(sql, fromTable);
+  if (!block) return sql;
+
+  const { prefix, body, suffix } = block;
+  const segments = splitBodySegments(body);
+  const escapedFromCol = escapeRegExp(fromCol);
+  const escapedToTable = escapeRegExp(toTable);
+  const escapedToCol = escapeRegExp(toCol);
+
+  const duplicateFkRegex = new RegExp(
+    `\\bFOREIGN\\s+KEY\\s*\\(\\s*[\`"'\\[]?${escapedFromCol}[\`"'\\]]?\\s*\\)\\s+REFERENCES\\s+(?:[\`"'\\[]?[^\\s(\`"'\\]]+\\.)?[\`"'\\[]?${escapedToTable}[\`"'\\]]?\\s*\\(\\s*[\`"'\\[]?${escapedToCol}[\`"'\\]]?\\s*\\)`,
+    'i'
+  );
+  if (duplicateFkRegex.test(maskSqlComments(body))) {
+    return sql;
+  }
+
+  const fkClause = `FOREIGN KEY (${fromCol}) REFERENCES ${toTable}(${toCol})`;
+
+  if (!body.includes('\n')) {
+    const existing = segments.filter((s) => !s.isEmpty).map((s) => s.text.trim());
+    return `${prefix}${[...existing, fkClause].join(', ')}${suffix}`;
+  }
+
+  const lines = body.split('\n');
+  let lastNonEmptyIdx = lines.length - 1;
+  while (lastNonEmptyIdx >= 0 && !lines[lastNonEmptyIdx].trim()) {
+    lastNonEmptyIdx--;
+  }
+
+  if (lastNonEmptyIdx < 0) {
+    return `${prefix}\n  ${fkClause}\n${suffix}`;
+  }
+
+  const indentMatch = lines[lastNonEmptyIdx].match(/^(\s*)/);
+  const indent = indentMatch ? indentMatch[1] : '  ';
+  lines[lastNonEmptyIdx] = appendCommaBeforeTrailingComment(lines[lastNonEmptyIdx]);
+  lines.splice(lastNonEmptyIdx + 1, 0, `${indent}${fkClause}`);
+
+  return `${prefix}${lines.join('\n')}${suffix}`;
 }
