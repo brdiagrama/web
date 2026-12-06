@@ -14,8 +14,8 @@
     <DiagramCanvas
       ref="diagramCanvasRef"
       class="canvas-container"
-      @selectionArea="handleSelectionArea"
-      @selectionSelecting="handleSelectionArea"
+      @selectionArea="(area) => handleSelectionArea(area, true)"
+      @selectionSelecting="(area) => handleSelectionArea(area, false)"
       @canvasPointerDown="clearSelectionOnCanvas"
       @stampPlaced="handleStampPlaced"
     >
@@ -69,10 +69,22 @@
             @rename-column="handleColumnRename"
             @change-column-type="handleColumnTypeChange"
             @column-hover="handleColumnHover"
+            @open-type-autocomplete="handleCanvasOpenTypeAutocomplete"
+            @close-type-autocomplete="handleCanvasCloseTypeAutocomplete"
+            @type-keydown="handleCanvasTypeKeydown"
           />
         </g>
       </g>
     </DiagramCanvas>
+
+    <ColumnTypeAutocomplete
+      ref="canvasTypeAutocompleteRef"
+      :model-value="activeCanvasTypeValue"
+      :dialect="diagramStore.sqlDialect"
+      :theme="isCanvasDark ? 'dark' : 'light'"
+      :activator="activeCanvasTypeContext?.activator ?? null"
+      @select="handleCanvasTypeSelect"
+    />
 
     <Transition name="empty-state-fade">
       <div v-if="(!tables || Object.keys(tables).length === 0) && !diagramStore.loadingProgress.isLoading && !diagramStore.isStampActive" class="canvas-empty-overlay">
@@ -216,6 +228,7 @@ import RelationshipLine from "~/components/generator/RelationshipLine.vue";
 import DiagramToolbar from "~/components/generator/DiagramToolbar.vue";
 import DiagramProgressLoader from "~/components/generator/DiagramProgressLoader.vue";
 import InstallButton from "~/components/shared/InstallButton.vue";
+import ColumnTypeAutocomplete from "~/components/shared/ColumnTypeAutocomplete.vue";
 import { useDiagram } from "@/composables/useDiagram";
 import { useDiagramStore } from "@/stores/diagram";
 import { calculateTableWidth, calculateTableHeight } from "@/domain/diagram/tableDimensions";
@@ -246,6 +259,40 @@ const handleColumnTypeChange = (tableName, colName, oldType, newType) => {
   changeColumnType(tableName, colName, oldType, newType);
 };
 
+const canvasTypeAutocompleteRef = ref(null);
+const activeCanvasTypeContext = ref(null);
+
+const activeCanvasTypeValue = computed(() => {
+  const ctx = activeCanvasTypeContext.value;
+  if (!ctx) return "";
+  const draftKey = `${ctx.tableName}.${ctx.colName}`;
+  if (draftColumnTypes.value && draftKey in draftColumnTypes.value) {
+    return draftColumnTypes.value[draftKey];
+  }
+  return ctx.currentType || "";
+});
+
+const handleCanvasOpenTypeAutocomplete = (payload) => {
+  activeCanvasTypeContext.value = payload;
+  nextTick(() => {
+    canvasTypeAutocompleteRef.value?.open();
+  });
+};
+
+const handleCanvasCloseTypeAutocomplete = () => {
+  canvasTypeAutocompleteRef.value?.close();
+};
+
+const handleCanvasTypeKeydown = (event) => {
+  canvasTypeAutocompleteRef.value?.onKeydown(event);
+};
+
+const handleCanvasTypeSelect = (selectedType) => {
+  const ctx = activeCanvasTypeContext.value;
+  if (!ctx) return;
+  ctx.onSelect?.(selectedType);
+};
+
 const getTableDisplayName = (tableName) => {
   if (draftTableNames.value && tableName in draftTableNames.value) {
     return draftTableNames.value[tableName];
@@ -264,16 +311,22 @@ const handleStampPlaced = (pos) => {
 const stampScreenPos = ref(null);
 const isStampInsideCanvas = ref(false);
 const canvasBounds = ref(null);
-const lastKnownPointer = ref({ x: 0, y: 0 });
+let lastKnownPointerX = 0;
+let lastKnownPointerY = 0;
+
+const refreshCanvasBounds = () => {
+  const canvasEl = diagramCanvasRef.value?.$el || document.querySelector('.diagram-canvas');
+  if (canvasEl) {
+    canvasBounds.value = canvasEl.getBoundingClientRect();
+  }
+};
 
 const updateStampPosition = (clientX, clientY, target) => {
   stampScreenPos.value = { x: clientX, y: clientY };
   const el = target || document.elementFromPoint(clientX, clientY);
   isStampInsideCanvas.value = !!el?.closest?.('.diagram-canvas');
-
-  const canvasEl = diagramCanvasRef.value?.$el || document.querySelector('.diagram-canvas');
-  if (canvasEl) {
-    canvasBounds.value = canvasEl.getBoundingClientRect();
+  if (!canvasBounds.value) {
+    refreshCanvasBounds();
   }
 };
 
@@ -325,14 +378,28 @@ const buildThemeClipPath = (targetDark) => {
 const lightClipPath = computed(() => buildThemeClipPath(false));
 const darkClipPath = computed(() => buildThemeClipPath(true));
 
+let stampMoveRafId = null;
+let pendingStampTarget = null;
+
 const handleGlobalStampPointerMove = (e) => {
-  lastKnownPointer.value = { x: e.clientX, y: e.clientY };
+  lastKnownPointerX = e.clientX;
+  lastKnownPointerY = e.clientY;
   if (!diagramStore.isStampActive) return;
-  updateStampPosition(e.clientX, e.clientY, e.target);
+
+  pendingStampTarget = e.target;
+  if (stampMoveRafId !== null) return;
+
+  stampMoveRafId = requestAnimationFrame(() => {
+    stampMoveRafId = null;
+    if (!diagramStore.isStampActive) return;
+    updateStampPosition(lastKnownPointerX, lastKnownPointerY, pendingStampTarget);
+    pendingStampTarget = null;
+  });
 };
 
 const handleGlobalStampPointerDown = (e) => {
-  lastKnownPointer.value = { x: e.clientX, y: e.clientY };
+  lastKnownPointerX = e.clientX;
+  lastKnownPointerY = e.clientY;
   if (!diagramStore.isStampActive) return;
 
   const target = e.target;
@@ -346,11 +413,28 @@ const handleGlobalStampPointerDown = (e) => {
 watch(
   () => diagramStore.isStampActive,
   (active) => {
-    if (active && lastKnownPointer.value.x > 0) {
-      updateStampPosition(lastKnownPointer.value.x, lastKnownPointer.value.y, null);
-    } else if (!active) {
+    if (active) {
+      refreshCanvasBounds();
+      if (lastKnownPointerX > 0) {
+        updateStampPosition(lastKnownPointerX, lastKnownPointerY, null);
+      }
+    } else {
+      if (stampMoveRafId !== null) {
+        cancelAnimationFrame(stampMoveRafId);
+        stampMoveRafId = null;
+      }
       stampScreenPos.value = null;
       isStampInsideCanvas.value = false;
+      canvasBounds.value = null;
+    }
+  }
+);
+
+watch(
+  () => diagramStore.viewportSize,
+  () => {
+    if (diagramStore.isStampActive) {
+      refreshCanvasBounds();
     }
   }
 );
@@ -373,9 +457,7 @@ const handleKeyDown = (e) => {
   if (selected.length === 0) return;
 
   e.preventDefault();
-  selected.forEach((tableName) => {
-    diagramStore.removeTable(tableName);
-  });
+  diagramStore.removeTables(selected);
 };
 
 onMounted(() => {
@@ -385,6 +467,10 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  if (stampMoveRafId !== null) {
+    cancelAnimationFrame(stampMoveRafId);
+    stampMoveRafId = null;
+  }
   window.removeEventListener('pointermove', handleGlobalStampPointerMove);
   window.removeEventListener('pointerdown', handleGlobalStampPointerDown, { capture: true });
   window.removeEventListener('keydown', handleKeyDown);
@@ -418,19 +504,35 @@ const VIEWPORT_BUFFER = 250;
 const tableDimensionsMap = computed(() => {
   const map = {};
   if (!tables.value) return map;
+
+  const hasDraftTableNames = draftTableNames.value && Object.keys(draftTableNames.value).length > 0;
+  const hasDraftColNames = draftColumnNames.value && Object.keys(draftColumnNames.value).length > 0;
+  const hasDraftColTypes = draftColumnTypes.value && Object.keys(draftColumnTypes.value).length > 0;
+
   for (const tableName in tables.value) {
     const table = tables.value[tableName];
-    const effectiveDisplayName = getTableDisplayName(tableName);
-    const effectiveColumns = table.columns?.map((col) => {
-      const colDraftKey = `${tableName}.${col.name}`;
-      const effectiveColName = draftColumnNames.value?.[colDraftKey] || col.name;
-      const effectiveColType = draftColumnTypes.value?.[colDraftKey] || col.type;
-      return {
-        ...col,
-        name: effectiveColName,
-        type: effectiveColType,
+    if (!hasDraftTableNames && !hasDraftColNames && !hasDraftColTypes) {
+      map[tableName] = {
+        width: calculateTableWidth(table),
+        height: calculateTableHeight(table),
       };
-    });
+      continue;
+    }
+
+    const effectiveDisplayName = getTableDisplayName(tableName);
+    const effectiveColumns = (hasDraftColNames || hasDraftColTypes)
+      ? table.columns?.map((col) => {
+          const colDraftKey = `${tableName}.${col.name}`;
+          const effectiveColName = draftColumnNames.value?.[colDraftKey] ?? col.name;
+          const effectiveColType = draftColumnTypes.value?.[colDraftKey] ?? col.type;
+          return {
+            ...col,
+            name: effectiveColName,
+            type: effectiveColType,
+          };
+        })
+      : table.columns;
+
     const tableWithEffectiveValues = {
       ...table,
       name: effectiveDisplayName && effectiveDisplayName !== table.name ? effectiveDisplayName : table.name,
@@ -577,7 +679,7 @@ const clearSelectionOnCanvas = () => {
   diagramStore.clearSelection();
 };
 
-const handleSelectionArea = (area) => {
+const handleSelectionArea = (area, commitFront = true) => {
   if (!tables.value) return;
   const selected = [];
 
@@ -598,7 +700,7 @@ const handleSelectionArea = (area) => {
     }
   }
 
-  diagramStore.setSelectedTables(selected);
+  diagramStore.setSelectedTables(selected, commitFront);
 };
 
 const startDrag = (event, tableName) => {

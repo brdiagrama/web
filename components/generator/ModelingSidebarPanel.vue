@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onBeforeUnmount } from "vue";
+import { ref, computed, watch, nextTick, onBeforeUnmount } from "vue";
 import { 
   Database, Plus, Search, ChevronRight, 
   Sun, Moon, TableProperties, Trash2, X, Bot, LocateFixed, GripVertical
@@ -92,7 +92,7 @@ watch(
       }
     }
   },
-  { immediate: true, deep: true }
+  { immediate: true }
 );
 
 const getTableNameValue = (table: Table) => {
@@ -369,6 +369,8 @@ const columnDrag = ref<{
 
 const isCommittingReorder = ref(false);
 let settleTimer: ReturnType<typeof setTimeout> | null = null;
+let dragMoveRafId: number | null = null;
+let pendingDragClientY = 0;
 
 const removingTableKeys = ref<Set<string>>(new Set());
 const removingColKeys = ref<Set<string>>(new Set());
@@ -520,6 +522,10 @@ const clearSettleTimer = () => {
 };
 
 const cleanupColumnDragListeners = () => {
+  if (dragMoveRafId !== null) {
+    cancelAnimationFrame(dragMoveRafId);
+    dragMoveRafId = null;
+  }
   window.removeEventListener("pointermove", onColumnDragMove);
   window.removeEventListener("pointerup", onColumnDragEnd);
   window.removeEventListener("pointercancel", onColumnDragCancel);
@@ -540,11 +546,11 @@ const commitColumnReorder = (tableName: string, fromIndex: number, toIndex: numb
   columnDrag.value = null;
 };
 
-const onColumnDragMove = (event: PointerEvent) => {
+const applyColumnDragMove = (clientY: number) => {
   const drag = columnDrag.value;
   if (!drag || drag.isSettling) return;
 
-  const rawDelta = event.clientY - drag.startY;
+  const rawDelta = clientY - drag.startY;
   if (!drag.isDragging) {
     if (Math.abs(rawDelta) < 4) return;
     drag.isDragging = true;
@@ -561,7 +567,25 @@ const onColumnDragMove = (event: PointerEvent) => {
   );
 };
 
+const onColumnDragMove = (event: PointerEvent) => {
+  const drag = columnDrag.value;
+  if (!drag || drag.isSettling) return;
+
+  pendingDragClientY = event.clientY;
+  if (dragMoveRafId !== null) return;
+
+  dragMoveRafId = requestAnimationFrame(() => {
+    dragMoveRafId = null;
+    applyColumnDragMove(pendingDragClientY);
+  });
+};
+
 const onColumnDragEnd = () => {
+  if (dragMoveRafId !== null) {
+    cancelAnimationFrame(dragMoveRafId);
+    dragMoveRafId = null;
+    applyColumnDragMove(pendingDragClientY);
+  }
   const drag = columnDrag.value;
   cleanupColumnDragListeners();
 
@@ -636,24 +660,35 @@ const startColumnDrag = (table: Table, colIndex: number, event: PointerEvent) =>
   window.addEventListener("keydown", onColumnDragKeydown);
 };
 
-const isColumnRowDragging = (tableName: string, colIndex: number) => {
-  const drag = columnDrag.value;
-  return !!(drag?.isDragging && drag.tableName === tableName && drag.fromIndex === colIndex);
+const activeDragTableName = computed(() =>
+  columnDrag.value?.isDragging ? columnDrag.value.tableName : null
+);
+
+const isTableDraggingColumns = (table: Table) => {
+  const dragTable = activeDragTableName.value;
+  if (!dragTable) return false;
+  return dragTable === (getTableNameValue(table) || table.name);
 };
 
-const isColumnRowSettling = (tableName: string, colIndex: number) => {
-  const drag = columnDrag.value;
-  return !!(drag?.isSettling && drag.tableName === tableName && drag.fromIndex === colIndex);
+const isColumnRowDragging = (table: Table, colIndex: number) => {
+  if (!isTableDraggingColumns(table)) return false;
+  return columnDrag.value?.fromIndex === colIndex;
 };
 
-const isColumnRowDragSibling = (tableName: string, colIndex: number) => {
-  const drag = columnDrag.value;
-  return !!(drag?.isDragging && drag.tableName === tableName && drag.fromIndex !== colIndex);
+const isColumnRowSettling = (table: Table, colIndex: number) => {
+  if (!isTableDraggingColumns(table)) return false;
+  return !!(columnDrag.value?.isSettling && columnDrag.value.fromIndex === colIndex);
 };
 
-const getColumnRowStyle = (tableName: string, colIndex: number) => {
+const isColumnRowDragSibling = (table: Table, colIndex: number) => {
+  if (!isTableDraggingColumns(table)) return false;
+  return columnDrag.value?.fromIndex !== colIndex;
+};
+
+const getColumnRowStyle = (table: Table, colIndex: number) => {
+  if (!isTableDraggingColumns(table)) return undefined;
   const drag = columnDrag.value;
-  if (!drag?.isDragging || drag.tableName !== tableName) return undefined;
+  if (!drag) return undefined;
 
   if (colIndex === drag.fromIndex) {
     return { transform: `translateY(${drag.deltaY}px)` };
@@ -665,6 +700,25 @@ const getColumnRowStyle = (tableName: string, colIndex: number) => {
     return { transform: `translateY(${drag.rowHeight}px)` };
   }
   return { transform: "translateY(0px)" };
+};
+
+const handleRowMouseEnter = (table: Table, col: Column) => {
+  if (activeDragTableName.value !== null) return;
+  setHoveredColumn({
+    tableName: table.name,
+    columnName: col.name,
+    isPk: !!col.isPk,
+    isFk: !!col.isFk,
+    refTable: col.refTable,
+    isHovering: true,
+  });
+};
+
+const handleRowMouseLeave = (table: Table, colIndex: number) => {
+  if (activeDragTableName.value !== null) return;
+  if (activeColKey.value !== getColKey(table, colIndex)) {
+    setHoveredColumn(null);
+  }
 };
 
 onBeforeUnmount(() => {
@@ -851,15 +905,14 @@ watch(
       }
     }
 
-    if (isMulti) {
-      await nextTick();
-      requestAnimationFrame(() => {
-        isBatchExpanding.value = false;
-      });
+      if (isMulti) {
+        await nextTick();
+        requestAnimationFrame(() => {
+          isBatchExpanding.value = false;
+        });
+      }
     }
-  },
-  { deep: true }
-);
+  );
 </script>
 
 <template>
@@ -1090,20 +1143,19 @@ watch(
                       'is-pk-row': col.isPk && !col.isFk,
                       'is-fk-row': !col.isPk && col.isFk,
                       'is-pk-fk-row': col.isPk && col.isFk,
-                      'is-active-hover': !columnDrag?.isDragging && ((hoveredColumn?.tableName === table.name && hoveredColumn?.columnName === col.name) || activeColKey === getColKey(table, colIndex)),
-                      'is-dragging': isColumnRowDragging(getTableNameValue(table) || table.name, colIndex),
-                      'is-settling': isColumnRowSettling(getTableNameValue(table) || table.name, colIndex),
-                      'is-drag-sibling': isColumnRowDragSibling(getTableNameValue(table) || table.name, colIndex),
+                      'is-active-hover': activeDragTableName === null && ((hoveredColumn?.tableName === table.name && hoveredColumn?.columnName === col.name) || activeColKey === getColKey(table, colIndex)),
+                      'is-dragging': isColumnRowDragging(table, colIndex),
+                      'is-settling': isColumnRowSettling(table, colIndex),
+                      'is-drag-sibling': isColumnRowDragSibling(table, colIndex),
                       'is-removing': removingColKeys.has(getColKey(table, colIndex)),
                       'is-entering': enteringColKey === getColKey(table, colIndex)
                     }"
-                    :style="getColumnRowStyle(getTableNameValue(table) || table.name, colIndex)"
-                    @mouseenter="!columnDrag?.isDragging && setHoveredColumn({ tableName: table.name, columnName: col.name, isPk: !!col.isPk, isFk: !!col.isFk, refTable: col.refTable, isHovering: true })"
-                    @mouseleave="!columnDrag?.isDragging && activeColKey !== getColKey(table, colIndex) ? setHoveredColumn(null) : null"
+                    :style="getColumnRowStyle(table, colIndex)"
+                    @mouseenter="handleRowMouseEnter(table, col)"
+                    @mouseleave="handleRowMouseLeave(table, colIndex)"
                   >
                     <button
                       v-if="table.columns.length > 1"
-                      v-ripple
                       type="button"
                       class="column-drag-handle"
                       data-tooltip="Arrastar para reordenar"
@@ -1169,7 +1221,6 @@ watch(
 
                     <div class="column-flags-cell">
                       <button
-                        v-ripple
                         type="button"
                         class="flag-toggle-btn is-pk-btn"
                         :class="{ 'is-active': col.isPk }"
@@ -1178,7 +1229,6 @@ watch(
                       >PK</button>
 
                       <button
-                        v-ripple
                         type="button"
                         class="flag-toggle-btn is-uq-btn"
                         :class="{ 'is-active': col.unique }"
@@ -1187,7 +1237,6 @@ watch(
                       >UQ</button>
 
                       <button
-                        v-ripple
                         type="button"
                         class="flag-toggle-btn is-nn-btn"
                         :class="{ 'is-active': !col.nullable }"
@@ -1709,10 +1758,6 @@ watch(
   padding: 10px 12px;
   cursor: pointer;
   transition: background-color 0.18s ease, color 0.18s ease;
-}
-
-.card-header * {
-  transition: color 0.18s ease, opacity 0.18s ease;
 }
 
 .card-header:hover,
@@ -2273,22 +2318,6 @@ watch(
   text-align: right;
   background-color: transparent;
   cursor: text;
-}
-
-.column-flags-cell {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.flag-tag {
-  font-size: 9.5px;
-  font-weight: 700;
-  padding: 1px 4px;
-  border-radius: 4px;
-  background-color: rgba(140, 145, 155, 0.18);
-  color: var(--panel-text-muted);
 }
 
 .add-column-row-btn {

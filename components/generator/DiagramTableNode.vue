@@ -3,12 +3,6 @@ import { ref, watch, computed } from "vue";
 import { Key, Link } from "lucide-vue-next";
 import type { Table, Column } from "@/domain/models/databaseSchema";
 import { sanitizeInlineInput, restoreCursorPosition, collapseSelectionAtClick } from "@/utils/inlineInputHelper";
-import { useDiagramStore } from "@/stores/diagram";
-import { useGeneratorTheme } from "@/composables/useGeneratorTheme";
-import ColumnTypeAutocomplete from "@/components/shared/ColumnTypeAutocomplete.vue";
-
-const diagramStore = useDiagramStore();
-const { isCanvasDark } = useGeneratorTheme();
 
 const props = withDefaults(
   defineProps<{
@@ -48,6 +42,15 @@ const emit = defineEmits<{
     isFk?: boolean;
     refTable?: string | null;
   }): void;
+  (e: 'openTypeAutocomplete', payload: {
+    tableName: string;
+    colName: string;
+    currentType: string;
+    activator: HTMLElement | null;
+    onSelect: (selectedType: string) => void;
+  }): void;
+  (e: 'closeTypeAutocomplete'): void;
+  (e: 'typeKeydown', event: KeyboardEvent): void;
 }>();
 
 const isInheritanceColumn = (col: Column) => {
@@ -215,6 +218,23 @@ const handleColumnTypeSelect = (col: Column, colIndex: number, selectedType: str
   applyColumnTypeChange(col, colIndex, selectedType);
 };
 
+const emitOpenTypeMenu = (col: Column, colIndex: number, event: Event) => {
+  const inputEl = event.target as HTMLElement | null;
+  const sizerEl = inputEl?.closest('.col-type-input-sizer') as HTMLElement | null;
+  emit('openTypeAutocomplete', {
+    tableName: props.table.name,
+    colName: col.name,
+    currentType: getColTypeValue(col, colIndex),
+    activator: sizerEl || inputEl,
+    onSelect: (selectedType: string) => handleColumnTypeSelect(col, colIndex, selectedType),
+  });
+};
+
+const handleColumnTypeInputWithMenu = (col: Column, colIndex: number, event: Event) => {
+  handleColumnTypeInput(col, colIndex, event);
+  emitOpenTypeMenu(col, colIndex, event);
+};
+
 const handleColumnBlur = (col: Column, colIndex: number) => {
   const currentVal = editingColValues.value[colIndex];
   if (currentVal) {
@@ -323,24 +343,16 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
           :height="rowHeight - 8" class="col-type-foreign"
           @mouseenter="emit('columnHover', { tableName: table.name, columnName: col.name, isPk: col.isPk, isFk: col.isFk, refTable: col.refTable, isHovering: true })">
           <div class="col-input-wrapper is-end" xmlns="http://www.w3.org/1999/xhtml">
-            <ColumnTypeAutocomplete
-              :model-value="getColTypeValue(col, colIndex)"
-              :dialect="diagramStore.sqlDialect"
-              :theme="isCanvasDark ? 'dark' : 'light'"
-              @select="handleColumnTypeSelect(col, colIndex, $event)"
-            >
-              <template #default="{ menuProps, open, close, onKeydown }">
-                <span v-bind="menuProps" class="col-type-input-sizer" :class="{ 'is-pk': col.isPk, 'is-fk': !col.isPk && col.isFk }"
-                  :data-value="getColTypeValue(col, colIndex)" @click.stop @pointerdown.stop @mousedown.stop>
-                  <input :value="getColTypeValue(col, colIndex)" type="text" class="col-type-input"
-                    :class="{ 'pk-type': col.isPk, 'is-col-error': isColTypeInError(col) }"
-                    @click="collapseSelectionAtClick($event); open()"
-                    @focus="editingColIndex = colIndex; emit('selectTable', table.name); emit('columnHover', { tableName: table.name, columnName: col.name, isPk: col.isPk, isFk: col.isFk, refTable: col.refTable, isHovering: true }); open()"
-                    @input="handleColumnTypeInput(col, colIndex, $event); open()" @blur="handleColumnBlur(col, colIndex); close()"
-                    @keydown="onKeydown" aria-label="Tipo da coluna" />
-                </span>
-              </template>
-            </ColumnTypeAutocomplete>
+            <span class="col-type-input-sizer" :class="{ 'is-pk': col.isPk, 'is-fk': !col.isPk && col.isFk }"
+              :data-value="getColTypeValue(col, colIndex)" @click.stop @pointerdown.stop @mousedown.stop>
+              <input :value="getColTypeValue(col, colIndex)" type="text" class="col-type-input"
+                :class="{ 'pk-type': col.isPk, 'is-col-error': isColTypeInError(col) }"
+                @click="collapseSelectionAtClick($event); emitOpenTypeMenu(col, colIndex, $event)"
+                @focus="editingColIndex = colIndex; emit('selectTable', table.name); emit('columnHover', { tableName: table.name, columnName: col.name, isPk: col.isPk, isFk: col.isFk, refTable: col.refTable, isHovering: true }); emitOpenTypeMenu(col, colIndex, $event)"
+                @input="handleColumnTypeInputWithMenu(col, colIndex, $event)"
+                @blur="handleColumnBlur(col, colIndex); emit('closeTypeAutocomplete')"
+                @keydown="emit('typeKeydown', $event)" aria-label="Tipo da coluna" />
+            </span>
           </div>
         </foreignObject>
 

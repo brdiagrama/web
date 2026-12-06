@@ -45,8 +45,10 @@ const menuProps = {
   ref: setActivatorRef,
 };
 
+const getEffectiveActivator = (): HTMLElement | null => props.activator || activatorEl.value;
+
 const updatePosition = () => {
-  const el = props.activator || activatorEl.value;
+  const el = getEffectiveActivator();
   if (!el) return;
 
   const rect = el.getBoundingClientRect();
@@ -92,10 +94,21 @@ const scrollHighlightedIntoView = () => {
   });
 };
 
+watch(
+  () => props.activator,
+  () => {
+    if (isMenuOpen.value) {
+      highlightedIndex.value = -1;
+      nextTick(updatePosition);
+    }
+  }
+);
+
 const openMenu = () => {
-  if (isMenuOpen.value) return;
   updatePosition();
-  isMenuOpen.value = true;
+  if (!isMenuOpen.value) {
+    isMenuOpen.value = true;
+  }
 };
 
 const closeMenu = () => {
@@ -111,10 +124,13 @@ const handleOutsidePress = (event: Event) => {
   const target = event.target as Node | null;
   if (!target) return;
   if (menuRef.value?.contains(target)) return;
-  if (activatorEl.value?.contains(target)) return;
+  const currentActivator = getEffectiveActivator();
+  if (currentActivator?.contains(target)) return;
 
   closeMenu();
-  const activeInput = activatorEl.value?.querySelector('input');
+  const activeInput = currentActivator instanceof HTMLInputElement
+    ? currentActivator
+    : currentActivator?.querySelector('input');
   if (activeInput && document.activeElement === activeInput) {
     activeInput.blur();
   }
@@ -126,7 +142,10 @@ const handleOutsideWheel = (event: WheelEvent) => {
   if (target && menuRef.value?.contains(target)) return;
 
   closeMenu();
-  const activeInput = activatorEl.value?.querySelector('input');
+  const currentActivator = getEffectiveActivator();
+  const activeInput = currentActivator instanceof HTMLInputElement
+    ? currentActivator
+    : currentActivator?.querySelector('input');
   if (activeInput && document.activeElement === activeInput) {
     activeInput.blur();
   }

@@ -303,17 +303,25 @@ export const useDiagramStore = defineStore('diagram', {
       const unselected = this.tableOrder.filter(name => !set.has(name));
       let selected = this.tableOrder.filter(name => set.has(name));
 
+      const selectedSet = new Set(selected);
       for (const name of tableNames) {
-        if (!selected.includes(name)) {
+        if (!selectedSet.has(name)) {
           selected.push(name);
+          selectedSet.add(name);
         }
       }
 
-      if (topTable && selected.includes(topTable)) {
+      if (topTable && selectedSet.has(topTable)) {
         selected = [...selected.filter(name => name !== topTable), topTable];
       }
 
-      this.tableOrder = [...unselected, ...selected];
+      const nextOrder = [...unselected, ...selected];
+      const isSameOrder =
+        nextOrder.length === this.tableOrder.length &&
+        nextOrder.every((name, idx) => name === this.tableOrder[idx]);
+      if (isSameOrder) return;
+
+      this.tableOrder = nextOrder;
       const { saveTableOrder } = useDiagramStorage();
       saveTableOrder(this.tableOrder);
     },
@@ -341,20 +349,46 @@ export const useDiagramStore = defineStore('diagram', {
       }
     },
 
-    setSelectedTables(tableNames: string[]) {
-      this.selectedTableNames = new Set(tableNames);
-      if (tableNames.length > 0) {
-        this.bringTablesToFront(tableNames);
+    setSelectedTables(tableNames: string[], bringToFront = true) {
+      const nextSet = new Set(tableNames);
+      const isSameSelection =
+        nextSet.size === this.selectedTableNames.size &&
+        tableNames.every((name) => this.selectedTableNames.has(name));
+
+      if (!isSameSelection) {
+        this.selectedTableNames = nextSet;
+      }
+
+      if (bringToFront && nextSet.size > 0) {
+        this.bringTablesToFront(Array.from(nextSet));
       }
     },
 
     clearSelection() {
-      this.selectedTableNames = new Set();
-      this.hoveredColumn = null;
+      if (this.selectedTableNames.size > 0) {
+        this.selectedTableNames = new Set();
+      }
+      if (this.hoveredColumn !== null) {
+        this.hoveredColumn = null;
+      }
     },
 
     setHoveredColumn(hoverInfo: HoveredColumnInfo | null) {
-      this.hoveredColumn = hoverInfo?.isHovering ? hoverInfo : null;
+      const next = hoverInfo?.isHovering ? hoverInfo : null;
+      const prev = this.hoveredColumn;
+      if (prev === next) return;
+      if (
+        prev &&
+        next &&
+        prev.tableName === next.tableName &&
+        prev.columnName === next.columnName &&
+        prev.isPk === next.isPk &&
+        prev.isFk === next.isFk &&
+        prev.refTable === next.refTable
+      ) {
+        return;
+      }
+      this.hoveredColumn = next;
     },
 
     updateZoom(newZoom: number) {
@@ -643,11 +677,25 @@ export const useDiagramStore = defineStore('diagram', {
 
     removeTable(tableName: string): boolean {
       if (!tableName || !this.schema.tables[tableName]) return false;
-      const updatedSql = removeTableFromSql(this.sqlCode, tableName);
-      delete this.schema.tables[tableName];
-      delete this.positions[tableName];
-      this.tableOrder = this.tableOrder.filter(n => n !== tableName);
-      this.selectedTableNames.delete(tableName);
+      return this.removeTables([tableName]);
+    },
+
+    removeTables(tableNames: string[]): boolean {
+      const validNames = Array.from(
+        new Set((tableNames || []).filter((name) => Boolean(name && this.schema.tables[name])))
+      );
+      if (validNames.length === 0) return false;
+
+      const validSet = new Set(validNames);
+      let updatedSql = this.sqlCode;
+      for (const name of validNames) {
+        updatedSql = removeTableFromSql(updatedSql, name);
+        delete this.schema.tables[name];
+        delete this.positions[name];
+        this.selectedTableNames.delete(name);
+      }
+
+      this.tableOrder = this.tableOrder.filter((n) => !validSet.has(n));
       this.setSql(updatedSql);
       return true;
     },

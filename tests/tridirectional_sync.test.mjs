@@ -1691,6 +1691,71 @@ console.log('--- Iniciando Bateria 30: Toggle de Constraints (PK, UQ, NN) em SQL
 }
 
 // ============================================================================
+// BATERIA 32: SELEÇÃO EM LOTE, REMOÇÃO EM LOTE, DEDUPLICAÇÃO DE HOVER E CACHE DE LINHAS
+// ============================================================================
+{
+  console.log('Executando Bateria 32: Otimizações de lote (removeTables, setSelectedTables, setHoveredColumn, sqlLineMapper)...');
+
+  const multiTablesSql = Array.from({ length: 12 }, (_, i) => {
+    const idx = i + 1;
+    return `CREATE TABLE tab_${idx} (\n  id INT PRIMARY KEY,\n  nome_${idx} VARCHAR(80)\n);`;
+  }).join('\n\n');
+
+  const simBatch = new TridirectionalSimulator(multiTablesSql, 'MySQL');
+
+  // 1. Seleção durante marquee (bringToFront = false) não altera tableOrder nem recria Set igual
+  const initialOrderRef = simBatch.store.tableOrder;
+  simBatch.store.setSelectedTables(['tab_2', 'tab_5', 'tab_8'], false);
+  const firstSelectionRef = simBatch.store.selectedTableNames;
+  assertEqual(simBatch.store.tableOrder, initialOrderRef, '[Bateria 32 - Marquee] bringToFront=false preserva referência de tableOrder');
+  assertEqual(firstSelectionRef.size, 3, '[Bateria 32 - Marquee] Seleciona 3 tabelas');
+
+  simBatch.store.setSelectedTables(['tab_2', 'tab_5', 'tab_8'], false);
+  assertEqual(simBatch.store.selectedTableNames === firstSelectionRef, true, '[Bateria 32 - Marquee] Mesma seleção preserva referência exata do Set');
+
+  // Ao finalizar o marquee (bringToFront = true), move selecionadas para o topo apenas 1 vez
+  simBatch.store.setSelectedTables(['tab_2', 'tab_5', 'tab_8'], true);
+  assertEqual(
+    simBatch.store.tableOrder.slice(-3).join(','),
+    'tab_2,tab_5,tab_8',
+    '[Bateria 32 - Marquee Fim] Move tabelas selecionadas para frente ao soltar'
+  );
+  const afterFrontOrderRef = simBatch.store.tableOrder;
+  simBatch.store.bringTablesToFront(['tab_2', 'tab_5', 'tab_8']);
+  assertEqual(simBatch.store.tableOrder === afterFrontOrderRef, true, '[Bateria 32 - bringTablesToFront] Ordem idêntica não muta tableOrder');
+
+  // 2. Deduplicação de setHoveredColumn
+  simBatch.store.setHoveredColumn({ tableName: 'tab_1', columnName: 'id', isPk: true, isFk: false, isHovering: true });
+  const firstHoverRef = simBatch.store.hoveredColumn;
+  simBatch.store.setHoveredColumn({ tableName: 'tab_1', columnName: 'id', isPk: true, isFk: false, isHovering: true });
+  assertEqual(simBatch.store.hoveredColumn === firstHoverRef, true, '[Bateria 32 - Hover] Mesmo alvo preserva referência reativa');
+  simBatch.store.setHoveredColumn({ isHovering: false });
+  assertEqual(simBatch.store.hoveredColumn, null, '[Bateria 32 - Hover] Limpa corretamente ao sair');
+
+  // 3. Exclusão em lote (removeTables)
+  const removedOk = simBatch.diagram.removeTables(['tab_2', 'tab_5', 'tab_8', 'inexistente']);
+  assertEqual(removedOk, true, '[Bateria 32 - removeTables] Remove lote válido');
+  assertEqual(Object.keys(simBatch.schema.tables).length, 9, '[Bateria 32 - removeTables] Restam 9 tabelas no schema');
+  assertEqual(!!simBatch.schema.tables.tab_2, false, '[Bateria 32 - removeTables] tab_2 removida');
+  assertEqual(!!simBatch.schema.tables.tab_5, false, '[Bateria 32 - removeTables] tab_5 removida');
+  assertEqual(!!simBatch.schema.tables.tab_8, false, '[Bateria 32 - removeTables] tab_8 removida');
+  assertEqual(simBatch.store.selectedTableNames.size, 0, '[Bateria 32 - removeTables] Seleção limpa para tabelas excluídas');
+  assertEqual(simBatch.errors.length, 0, '[Bateria 32 - removeTables] SQL resultante válido sem erros');
+
+  // 4. Cache e precisão de linhas/offsets em extractTableLineRanges / getTableAtLine / getColumnAtLine
+  const r1 = extractTableLineRanges(simBatch.sqlCode);
+  const r2 = extractTableLineRanges(simBatch.sqlCode);
+  assertEqual(r1 === r2, true, '[Bateria 32 - sqlLineMapper] Cache retorna mesma referência para o mesmo SQL');
+  assertEqual(r1.length, 9, '[Bateria 32 - sqlLineMapper] Mapeia exatamente as 9 tabelas restantes');
+
+  const lastRange = r1[r1.length - 1];
+  assertEqual(getTableAtLine(simBatch.sqlCode, lastRange.startLine), 'tab_12', '[Bateria 32 - sqlLineMapper] Localiza última tabela por linha');
+  const colAtLast = getColumnAtLine(simBatch.sqlCode, lastRange.startLine + 2, simBatch.schema.tables);
+  assertEqual(colAtLast?.tableName, 'tab_12', '[Bateria 32 - sqlLineMapper] Localiza tabela da coluna final');
+  assertEqual(colAtLast?.columnName, 'nome_12', '[Bateria 32 - sqlLineMapper] Localiza segunda coluna por busca binária de linha');
+}
+
+// ============================================================================
 // RELATÓRIO FINAL
 // ============================================================================
 console.log(`\n========================================================`);

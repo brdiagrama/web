@@ -46,6 +46,7 @@ const editorRef = shallowRef();
 const monacoRef = shallowRef();
 const editorMounted = ref(false);
 let completionDisposable = null;
+let cursorSyncRafId = null;
 
 defineExpose({
   gotoLine: (lineNumber) => {
@@ -389,20 +390,35 @@ const handleMount = (editor, monaco) => {
   editor.onDidChangeCursorPosition((e) => {
     if (!e || !e.position) return;
     if (!editor.hasTextFocus()) return;
-    const lineNumber = e.position.lineNumber;
-    const currentCode = localCode.value || props.modelValue || "";
-    const model = editor.getModel();
-    const offset = model ? model.getOffsetAt(e.position) : undefined;
 
-    const tableName = getTableAtLine(currentCode, lineNumber, offset);
-    if (tableName) {
-      emit("table-cursor", tableName);
+    const lineNumber = e.position.lineNumber;
+    const position = e.position;
+
+    if (cursorSyncRafId !== null) {
+      cancelAnimationFrame(cursorSyncRafId);
     }
-    const columnInfo = getColumnAtLine(currentCode, lineNumber, props.tablesMap, offset);
-    emit("column-cursor", columnInfo);
+
+    cursorSyncRafId = requestAnimationFrame(() => {
+      cursorSyncRafId = null;
+      if (!editor.hasTextFocus()) return;
+      const currentCode = localCode.value || props.modelValue || "";
+      const model = editor.getModel();
+      const offset = model ? model.getOffsetAt(position) : undefined;
+
+      const tableName = getTableAtLine(currentCode, lineNumber, offset);
+      if (tableName) {
+        emit("table-cursor", tableName);
+      }
+      const columnInfo = getColumnAtLine(currentCode, lineNumber, props.tablesMap, offset);
+      emit("column-cursor", columnInfo);
+    });
   });
 
   editor.onDidBlurEditorText(() => {
+    if (cursorSyncRafId !== null) {
+      cancelAnimationFrame(cursorSyncRafId);
+      cursorSyncRafId = null;
+    }
     emit("column-cursor", null);
   });
 
@@ -432,6 +448,10 @@ const handleChange = (value) => {
 };
 
 onUnmounted(() => {
+  if (cursorSyncRafId !== null) {
+    cancelAnimationFrame(cursorSyncRafId);
+    cursorSyncRafId = null;
+  }
   if (typeof window !== "undefined" && window.visualViewport) {
     window.visualViewport.removeEventListener("resize", handleVisualViewportResize);
     window.visualViewport.removeEventListener("scroll", handleVisualViewportResize);

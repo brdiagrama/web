@@ -93,6 +93,8 @@ export function useDiagram(piniaInstance?: any) {
     store.reorderColumn(tableName, fromIndex, toIndex);
   const removeTable = (tableName: string) =>
     store.removeTable(tableName);
+  const removeTables = (tableNames: string[]) =>
+    store.removeTables(tableNames);
 
   return {
     sqlCode,
@@ -133,5 +135,6 @@ export function useDiagram(piniaInstance?: any) {
     removeColumn,
     reorderColumn,
     removeTable,
+    removeTables,
   };
 }

@@ -1,7 +1,11 @@
 <template>
   <g
     class="relationship-line"
-    :class="{ 'is-active': isActive, 'is-simplified': detailLevel === 'simplified' }"
+    :class="{
+      'is-active': isActive,
+      'is-flow-animated': isFlowAnimated,
+      'is-simplified': detailLevel === 'simplified'
+    }"
   >
     <path
       v-if="detailLevel === 'full'"
@@ -19,7 +23,7 @@
     />
 
     <template v-if="detailLevel === 'full'">
-      <path :d="pathData" class="connector-flow" />
+      <path v-if="isFlowAnimated" :d="pathData" class="connector-flow" />
 
       <!-- Labels de Cardinalidade -->
       <text
@@ -94,6 +98,12 @@ const isActive = computed(() => {
   }
 
   return false;
+});
+
+const isFlowAnimated = computed(() => {
+  if (!isActive.value) return false;
+  if (isHovered.value || props.hoveredColumn) return true;
+  return props.selectedTables.size <= 10;
 });
 
 const onHover = () => {
@@ -187,7 +197,7 @@ const labelPositions = computed(() =>
   transition: opacity 0.16s ease-out;
 }
 
-.relationship-line.is-active .connector-flow {
+.relationship-line.is-flow-animated .connector-flow {
   opacity: 0.85;
   animation: flowDash 2.5s linear infinite;
 }

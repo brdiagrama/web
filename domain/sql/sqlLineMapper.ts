@@ -364,12 +364,44 @@ export function getTableAtLine(sql: string, lineNumber?: number, offset?: number
   return matched ? matched.tableName : null;
 }
 
+let lastCachedRangesSql = '';
+let lastCachedRanges: TableBlockRange[] = [];
+
+function buildLineStarts(sql: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < sql.length; i++) {
+    if (sql.charCodeAt(i) === 10) {
+      starts.push(i + 1);
+    }
+  }
+  return starts;
+}
+
+function getLineNumberFromStarts(lineStarts: number[], offset: number): number {
+  let low = 0;
+  let high = lineStarts.length - 1;
+  while (low <= high) {
+    const mid = (low + high) >>> 1;
+    if (lineStarts[mid] <= offset) {
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return high + 1;
+}
+
 /**
  * Mapeia os intervalos de linhas (startLine/endLine) e offsets de cada bloco CREATE TABLE no texto SQL,
  * suportando formatação multilinhas ou SQL minificado em uma única linha.
  */
 export function extractTableLineRanges(sql: string): TableBlockRange[] {
   if (!sql) return [];
+  if (sql === lastCachedRangesSql) {
+    return lastCachedRanges;
+  }
+
+  const lineStarts = buildLineStarts(sql);
   const ranges: TableBlockRange[] = [];
   const createRegex = /\bCREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?\s+(?:[`"\[]?([^\s(`"'\].]*)[`"\]]?\.)?[`"\[]?([^\s(`"'\].]*)[`"\]]?\s*\(/gi;
 
@@ -449,8 +481,8 @@ export function extractTableLineRanges(sql: string): TableBlockRange[] {
       }
     }
 
-    const startLine = sql.substring(0, startOffset).split('\n').length;
-    const endLine = sql.substring(0, endOffset).split('\n').length;
+    const startLine = getLineNumberFromStarts(lineStarts, startOffset);
+    const endLine = getLineNumberFromStarts(lineStarts, endOffset);
 
     ranges.push({
       tableName,
@@ -463,6 +495,8 @@ export function extractTableLineRanges(sql: string): TableBlockRange[] {
     });
   }
 
+  lastCachedRangesSql = sql;
+  lastCachedRanges = ranges;
   return ranges;
 }
 
@@ -509,14 +543,15 @@ export function getColumnAtLine(
   const body = sql.substring(bodyStart, bodyEnd);
   const defs = splitTableDefinitions(body);
 
+  const lineStarts = offset === undefined ? buildLineStarts(sql) : null;
   const targetDef = defs.find((d) => {
     const absStart = bodyStart + d.start;
     const absEnd = bodyStart + d.end;
     if (offset !== undefined) {
       return offset >= absStart && offset <= absEnd;
     }
-    const dStartLine = sql.substring(0, absStart).split('\n').length;
-    const dEndLine = sql.substring(0, absEnd).split('\n').length;
+    const dStartLine = getLineNumberFromStarts(lineStarts!, absStart);
+    const dEndLine = getLineNumberFromStarts(lineStarts!, absEnd);
     return lineNumber !== undefined && lineNumber >= dStartLine && lineNumber <= dEndLine;
   });
 
