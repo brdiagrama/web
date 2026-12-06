@@ -3,6 +3,9 @@
     class="relationship-line"
     :class="{
       'is-active': isActive,
+      'is-hovered': isHovered,
+      'is-pressed': isPressed,
+      'is-selected': isSelected,
       'is-flow-animated': isFlowAnimated,
       'is-simplified': detailLevel === 'simplified'
     }"
@@ -13,11 +16,14 @@
       class="connector-hitbox"
       @mouseenter="onHover"
       @mouseleave="onUnhover"
-      @pointerdown.stop
+      @pointerdown.stop="isPressed = true"
+      @pointerup="isPressed = false"
+      @pointercancel="isPressed = false"
       @click.stop="onSelect"
     />
 
     <path
+      :key="`visual-${relationship.cardinality}`"
       :d="pathData"
       class="connector-visual"
       :marker-start="markerStart"
@@ -29,6 +35,7 @@
 
       <!-- Labels de Cardinalidade -->
       <text
+        :key="`start-${relationship.cardinality}`"
         :x="labelPositions.start.x"
         :y="labelPositions.start.y"
         class="cardinality-label"
@@ -38,6 +45,7 @@
       </text>
 
       <text
+        :key="`end-${relationship.cardinality}`"
         :x="labelPositions.end.x"
         :y="labelPositions.end.y"
         class="cardinality-label"
@@ -80,6 +88,7 @@ const props = defineProps({
 const emit = defineEmits(["select"]);
 
 const isHovered = ref(false);
+const isPressed = ref(false);
 
 const isActive = computed(() => {
   if (props.isSelected || isHovered.value) return true;
@@ -124,6 +133,7 @@ const onHover = () => {
 
 const onUnhover = () => {
   isHovered.value = false;
+  isPressed.value = false;
 };
 
 const markerStart = computed(() => {
@@ -180,13 +190,47 @@ const labelPositions = computed(() =>
   stroke: var(--ref-color, #7f8c8d);
   stroke-width: 2px;
   pointer-events: none;
-  transition: stroke 0.16s ease-out, filter 0.16s ease-out;
+  transition: stroke 0.16s ease-out, stroke-width 0.14s ease-out, filter 0.16s ease-out;
+  animation: connectorSwapFade 0.16s ease-out;
+}
+
+@keyframes connectorSwapFade {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .relationship-line.is-active .connector-visual {
   stroke: var(--diagram-line-active, #192747);
   stroke-width: 2px;
   filter: drop-shadow(0 0 2px var(--diagram-line-shadow, rgba(25, 39, 71, 0.5)));
+}
+
+.relationship-line.is-hovered .connector-visual,
+.relationship-line.is-selected .connector-visual {
+  stroke-width: 2.35px;
+}
+
+.relationship-line.is-hovered .connector-flow,
+.relationship-line.is-selected .connector-flow {
+  stroke-width: 2.1px;
+}
+
+.relationship-line.is-hovered .cardinality-label.cardinality-hover,
+.relationship-line.is-selected .cardinality-label.cardinality-hover {
+  transform: scale(1.06);
+}
+
+.relationship-line.is-pressed .connector-visual {
+  stroke-width: 1.9px;
+  opacity: 0.78;
+}
+
+.relationship-line.is-pressed .cardinality-label.cardinality-hover {
+  transform: scale(0.96);
 }
 
 .relationship-line.is-simplified .connector-visual {
@@ -237,5 +281,30 @@ const labelPositions = computed(() =>
 .relationship-line {
   transition: transform 0.15s ease-out;
   transform-origin: center center;
+  animation: relLineFadeIn 0.16s ease-out;
+}
+
+@keyframes relLineFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.cardinality-label.cardinality-hover {
+  animation: cardinalityLabelPop 0.16s cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes cardinalityLabelPop {
+  from {
+    opacity: 0.4;
+    transform: scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 </style>

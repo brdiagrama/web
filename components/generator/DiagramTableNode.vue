@@ -214,8 +214,17 @@ const handleColumnTypeInput = (col: Column, colIndex: number, event: Event) => {
   }
 };
 
+const appliedTypeColIndex = ref<number | null>(null);
+let appliedTypeTimer: ReturnType<typeof setTimeout> | null = null;
+
 const handleColumnTypeSelect = (col: Column, colIndex: number, selectedType: string) => {
   applyColumnTypeChange(col, colIndex, selectedType);
+  appliedTypeColIndex.value = colIndex;
+  if (appliedTypeTimer !== null) clearTimeout(appliedTypeTimer);
+  appliedTypeTimer = setTimeout(() => {
+    appliedTypeColIndex.value = null;
+    appliedTypeTimer = null;
+  }, 260);
 };
 
 const emitOpenTypeMenu = (col: Column, colIndex: number, event: Event) => {
@@ -303,30 +312,26 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
 
         <g :transform="`translate(8, ${headerHeight + 20 + colIndex * rowHeight - 10})`"
           style="pointer-events: none; transform-origin: top left;">
-          <template v-if="isInheritanceColumn(col) || (col.isPk && col.isFk)">
-            <g class="pk-icon" style="display:inline-block;">
-              <Key :size="15" stroke-width="2" />
+          <Transition name="icon-pop">
+            <g v-if="col.isPk" class="pk-icon">
+              <Key :size="15" stroke-width="2" style="display: block;" />
             </g>
-            <g class="fk-icon" style="display:inline-block; transform: translateX(18px);">
-              <Link :size="14" stroke-width="2" />
+          </Transition>
+          <Transition name="icon-pop">
+            <g v-if="col.isFk" class="fk-icon" :class="{ 'is-shifted': col.isPk }">
+              <Link :size="14" stroke-width="2" style="display: block;" />
             </g>
-          </template>
-
-          <g v-else-if="col.isPk && !col.isFk" class="pk-icon">
-            <Key :size="15" stroke-width="2" style="display: block;" />
-          </g>
-          <g v-else-if="col.isFk" class="fk-icon">
-            <Link :size="14" stroke-width="2" style="display: block;" />
-          </g>
+          </Transition>
         </g>
 
-        <foreignObject :x="colNameLayout.x"
+        <foreignObject :x="11" :data-export-x="colNameLayout.x"
           :y="headerHeight + colIndex * rowHeight + 4"
-          :width="Math.max(120, tableWidth - colNameLayout.widthOffset)"
+          :width="Math.max(120, tableWidth - 25)"
           :height="rowHeight - 8" class="col-name-foreign"
           @mouseenter="emit('columnHover', { tableName: table.name, columnName: col.name, isPk: col.isPk, isFk: col.isFk, refTable: col.refTable, isHovering: true })">
           <div class="col-input-wrapper" xmlns="http://www.w3.org/1999/xhtml">
             <span class="col-name-input-sizer" :class="{ 'is-pk': col.isPk, 'is-fk': !col.isPk && col.isFk }"
+              :style="{ transform: `translateX(${colNameLayout.x - 11}px)` }"
               :data-value="getColNameValue(col, colIndex)">
               <input :value="getColNameValue(col, colIndex)" type="text" class="col-name-input"
                 :class="{ 'is-col-error': isColInError(col) }"
@@ -343,7 +348,11 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
           :height="rowHeight - 8" class="col-type-foreign"
           @mouseenter="emit('columnHover', { tableName: table.name, columnName: col.name, isPk: col.isPk, isFk: col.isFk, refTable: col.refTable, isHovering: true })">
           <div class="col-input-wrapper is-end" xmlns="http://www.w3.org/1999/xhtml">
-            <span class="col-type-input-sizer" :class="{ 'is-pk': col.isPk, 'is-fk': !col.isPk && col.isFk }"
+            <span class="col-type-input-sizer" :class="{
+                'is-pk': col.isPk,
+                'is-fk': !col.isPk && col.isFk,
+                'is-type-applied': appliedTypeColIndex === colIndex
+              }"
               :data-value="getColTypeValue(col, colIndex)" @click.stop @pointerdown.stop @mousedown.stop>
               <input :value="getColTypeValue(col, colIndex)" type="text" class="col-type-input"
                 :class="{ 'pk-type': col.isPk, 'is-col-error': isColTypeInError(col) }"
@@ -392,6 +401,16 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
 <style scoped>
 .table-group {
   user-select: none;
+  animation: tableNodeFadeIn 0.16s ease-out;
+}
+
+@keyframes tableNodeFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .table-bg {
@@ -578,7 +597,7 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
   border-radius: 4px;
   background-color: transparent;
   pointer-events: auto;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.15s ease, transform 0.16s cubic-bezier(0.2, 0, 0, 1);
 }
 
 .col-name-input-sizer:hover,
@@ -677,6 +696,21 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
   cursor: text;
 }
 
+.col-type-input-sizer.is-type-applied {
+  animation: colTypeAppliedFlash 0.18s cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes colTypeAppliedFlash {
+  0% {
+    opacity: 0.55;
+    transform: translateX(3px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 .col-type-input.pk-type {
   color: var(--diagram-table-text-pk, #475569);
   font-weight: 600;
@@ -713,6 +747,34 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
 
 .fk-icon {
   color: #3498db;
+  transition: transform 0.16s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.fk-icon.is-shifted {
+  transform: translateX(18px);
+}
+
+.icon-pop-enter-active,
+.icon-pop-leave-active {
+  transition: opacity 0.14s ease, transform 0.14s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.icon-pop-enter-active svg,
+.icon-pop-leave-active svg {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: opacity 0.14s ease, transform 0.14s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.icon-pop-enter-from,
+.icon-pop-leave-to {
+  opacity: 0;
+}
+
+.icon-pop-enter-from svg,
+.icon-pop-leave-to svg {
+  opacity: 0;
+  transform: scale(0.7);
 }
 
 .column-neutral-hover {

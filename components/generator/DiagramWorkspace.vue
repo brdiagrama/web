@@ -22,8 +22,8 @@
       <g v-if="tables && Object.keys(tables).length > 0">
         <g class="relationships-layer">
           <RelationshipLine
-            v-for="rel in renderedRelationshipsList"
-            :key="rel.id"
+            v-for="(rel, relIdx) in renderedRelationshipsList"
+            :key="`${rel.fromTable}.${rel.fromCol}->${rel.toTable}.${rel.toCol}-${relIdx}`"
             :relationship="rel"
             :from-table="tables[rel.fromTable]"
             :from-pos="positions[rel.fromTable] || { x: 0, y: 0 }"

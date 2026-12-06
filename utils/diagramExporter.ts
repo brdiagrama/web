@@ -86,7 +86,7 @@ function prepareSvgClone(svgElement: SVGSVGElement, bounds: DiagramBounds, isDar
     const input = fo.querySelector('input');
     const textValue = input?.value || input?.getAttribute('value') || '';
     const isPk = fo.querySelector('.is-pk') !== null;
-    const xAttr = fo.getAttribute('x') || '15';
+    const xAttr = fo.getAttribute('data-export-x') || fo.getAttribute('x') || '15';
     const yAttr = fo.getAttribute('y') || '0';
     const yNum = parseFloat(yAttr) + 16;
 
