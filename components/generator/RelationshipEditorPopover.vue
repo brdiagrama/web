@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { ArrowRight, GripVertical, Trash2, X } from 'lucide-vue-next';
+import { ArrowRight, GitFork, GripVertical, Trash2, X } from 'lucide-vue-next';
 import type { Relationship } from '@/domain/models/databaseSchema';
 import type { EditableRelationshipCardinality } from '@/domain/sql/relationshipModifier';
 
@@ -17,6 +17,7 @@ const CARDINALITY_OPTIONS: CardinalityOption[] = [
   { value: 'one-to-one', notation: '1 : 1', label: 'Um para um', hint: 'Obrigatório' },
   { value: 'zero-to-one', notation: '1 : 0..1', label: 'Um para zero ou um', hint: 'Opcional' },
   { value: 'inheritance', notation: 'IS-A', label: 'Herança', hint: 'PK = FK' },
+  { value: 'many-to-many', notation: 'N : N', label: 'Muitos para muitos', hint: 'PK composta' },
 ];
 
 const props = withDefaults(
@@ -24,9 +25,11 @@ const props = withDefaults(
     relationship: Relationship | null;
     position: { x: number; y: number } | null;
     theme?: 'light' | 'dark';
+    canBeManyToMany?: boolean;
   }>(),
   {
     theme: 'light',
+    canBeManyToMany: false,
   }
 );
 
@@ -42,7 +45,14 @@ const isDragging = ref(false);
 let dragOffset = { x: 0, y: 0 };
 
 const isOpen = computed(() => Boolean(props.relationship && props.position));
-const isManyToMany = computed(() => props.relationship?.cardinality === 'many-to-many');
+
+const isOptionDisabled = (value: EditableRelationshipCardinality) =>
+  value === 'many-to-many' && !props.canBeManyToMany && props.relationship?.cardinality !== 'many-to-many';
+
+const handleOptionClick = (value: EditableRelationshipCardinality) => {
+  if (isOptionDisabled(value)) return;
+  emit('changeCardinality', value);
+};
 
 const clampPosition = (x: number, y: number) => {
   const width = popoverRef.value?.offsetWidth || 384;
@@ -72,8 +82,7 @@ watch(
 const popoverStyle = computed(() => {
   if (!dragPos.value) return {};
   return {
-    left: `${dragPos.value.x}px`,
-    top: `${dragPos.value.y}px`,
+    transform: `translate3d(${Math.round(dragPos.value.x)}px, ${Math.round(dragPos.value.y)}px, 0)`,
   };
 });
 
@@ -162,6 +171,7 @@ onBeforeUnmount(() => {
         @pointerdown.stop
         @mousedown.stop
       >
+        <div class="rel-popover-surface">
         <div
           class="rel-popover-header"
           @pointerdown="onHeaderPointerDown"
@@ -178,7 +188,7 @@ onBeforeUnmount(() => {
               </span>
             </template>
           </v-tooltip>
-          <div class="rel-endpoints" :title="`${relationship.toTable}.${relationship.toCol} → ${relationship.fromTable}.${relationship.fromCol}`">
+          <div class="rel-endpoints">
             <span class="rel-endpoint">{{ relationship.toTable }}.<strong class="rel-col-pk">{{ relationship.toCol }}</strong></span>
             <ArrowRight :size="12" :stroke-width="2.25" class="rel-arrow" aria-hidden="true" />
             <span class="rel-endpoint">{{ relationship.fromTable }}.<strong class="rel-col-fk">{{ relationship.fromCol }}</strong></span>
@@ -199,28 +209,39 @@ onBeforeUnmount(() => {
           </v-tooltip>
         </div>
 
-        <div v-if="isManyToMany" class="rel-m2m-note">
-          Relacionamento <strong>N : N</strong> (tabela associativa). Para alterar, edite as chaves primárias da tabela.
+        <div class="rel-section-label">
+          <GitFork :size="12" aria-hidden="true" />
+          <span>Cardinalidade</span>
         </div>
-
-        <template v-else>
-          <div class="rel-section-label">Cardinalidade</div>
-          <div class="rel-options-list" role="radiogroup" aria-label="Cardinalidade do relacionamento">
-            <button
-              v-for="opt in CARDINALITY_OPTIONS"
-              :key="opt.value"
-              v-ripple
-              type="button"
-              class="rel-option-row"
-              :class="{ 'is-active': relationship.cardinality === opt.value }"
-              @click="emit('changeCardinality', opt.value)"
-            >
-              <span class="rel-option-badge">{{ opt.notation }}</span>
-              <span class="rel-option-label">{{ opt.label }}</span>
-              <span class="rel-option-hint">{{ opt.hint }}</span>
-            </button>
-          </div>
-        </template>
+        <div class="rel-options-list" role="radiogroup" aria-label="Cardinalidade do relacionamento">
+          <v-tooltip
+            v-for="opt in CARDINALITY_OPTIONS"
+            :key="opt.value"
+            text="Para usar N : N, a tabela precisa ter pelo menos 2 chaves estrangeiras (FK)"
+            location="top"
+            :theme="theme"
+            :disabled="!isOptionDisabled(opt.value)"
+          >
+            <template #activator="{ props: tooltipProps }">
+              <button
+                v-bind="tooltipProps"
+                v-ripple="!isOptionDisabled(opt.value)"
+                type="button"
+                class="rel-option-row"
+                :class="{
+                  'is-active': relationship.cardinality === opt.value,
+                  'is-disabled': isOptionDisabled(opt.value)
+                }"
+                :aria-disabled="isOptionDisabled(opt.value) ? 'true' : undefined"
+                @click="handleOptionClick(opt.value)"
+              >
+                <span class="rel-option-badge">{{ opt.notation }}</span>
+                <span class="rel-option-label">{{ opt.label }}</span>
+                <span class="rel-option-hint">{{ opt.hint }}</span>
+              </button>
+            </template>
+          </v-tooltip>
+        </div>
 
         <div class="rel-popover-footer">
           <button
@@ -233,6 +254,7 @@ onBeforeUnmount(() => {
             <span>Excluir relacionamento</span>
           </button>
         </div>
+        </div>
       </div>
     </Transition>
 </template>
@@ -240,34 +262,42 @@ onBeforeUnmount(() => {
 <style scoped>
 .rel-editor-popover {
   position: fixed;
+  top: 0;
+  left: 0;
   width: max-content;
   min-width: 340px;
   max-width: calc(100vw - 24px);
-  padding: 10px 12px;
-  border-radius: 10px;
-  z-index: 2500;
+  z-index: 1000;
   user-select: none;
   font-family: inherit;
-  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.18s ease, transform 0.15s ease;
+  will-change: transform;
 }
 
-.rel-editor-popover.is-dragging {
-  transform: scale(1.012);
+.rel-popover-surface {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--rel-bg);
+  color: var(--rel-text);
+  box-shadow: var(--rel-shadow);
+  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.18s ease, transform 0.15s cubic-bezier(0.2, 0, 0, 1);
 }
 
-.rel-editor-popover--light.is-dragging {
+.rel-editor-popover.is-dragging .rel-popover-surface {
+  transform: translateY(-2px);
+}
+
+.rel-editor-popover--light.is-dragging .rel-popover-surface {
   box-shadow: 0 18px 36px rgba(0, 0, 0, 0.2);
 }
 
-.rel-editor-popover--dark.is-dragging {
+.rel-editor-popover--dark.is-dragging .rel-popover-surface {
   box-shadow: 0 20px 40px rgba(0, 0, 0, 0.65);
 }
 
 .rel-editor-popover--light {
-  background: #ffffff;
-  color: #1f1f1f;
-  border: none;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.14);
+  --rel-bg: #ffffff;
+  --rel-text: #1f1f1f;
+  --rel-shadow: 0 12px 28px rgba(0, 0, 0, 0.14);
   --rel-muted: #5e6368;
   --rel-surface: #f1f3f4;
   --rel-surface-hover: #e5e7eb;
@@ -279,10 +309,9 @@ onBeforeUnmount(() => {
 }
 
 .rel-editor-popover--dark {
-  background: #222222;
-  color: #f0f0f0;
-  border: none;
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+  --rel-bg: #222222;
+  --rel-text: #f0f0f0;
+  --rel-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
   --rel-muted: #9aa0a6;
   --rel-surface: #2d2d2d;
   --rel-surface-hover: #383838;
@@ -395,6 +424,9 @@ onBeforeUnmount(() => {
 }
 
 .rel-section-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 11px;
   font-weight: 600;
   color: var(--rel-muted);
@@ -441,8 +473,19 @@ onBeforeUnmount(() => {
   background: var(--rel-active-bg-hover);
 }
 
+.rel-option-row.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.rel-option-row.is-disabled:hover,
+.rel-option-row.is-disabled:active {
+  background: transparent;
+  transform: none;
+}
+
 .rel-option-badge {
-  min-width: 66px;
+  width: 84px;
   text-align: center;
   padding: 2px 5px;
   border-radius: 5px;
@@ -458,7 +501,6 @@ onBeforeUnmount(() => {
 .rel-option-row.is-active .rel-option-badge {
   background: var(--rel-active-badge);
   color: #ffffff;
-  transform: scale(1.03);
 }
 
 .rel-option-label {
@@ -472,16 +514,6 @@ onBeforeUnmount(() => {
   font-size: 10px;
   color: var(--rel-muted);
   flex-shrink: 0;
-}
-
-.rel-m2m-note {
-  font-size: 11.5px;
-  line-height: 1.4;
-  color: var(--rel-muted);
-  background: var(--rel-surface);
-  padding: 8px;
-  border-radius: 6px;
-  margin-bottom: 8px;
 }
 
 .rel-popover-footer {
@@ -518,12 +550,21 @@ onBeforeUnmount(() => {
 
 .rel-popover-fade-enter-active,
 .rel-popover-fade-leave-active {
-  transition: opacity 0.14s ease, transform 0.14s ease;
+  transition: opacity 0.14s ease;
+}
+
+.rel-popover-fade-enter-active .rel-popover-surface,
+.rel-popover-fade-leave-active .rel-popover-surface {
+  transition: transform 0.14s ease;
 }
 
 .rel-popover-fade-enter-from,
 .rel-popover-fade-leave-to {
   opacity: 0;
+}
+
+.rel-popover-fade-enter-from .rel-popover-surface,
+.rel-popover-fade-leave-to .rel-popover-surface {
   transform: translateY(-4px) scale(0.97);
 }
 </style>

@@ -13,7 +13,8 @@ export type EditableRelationshipCardinality =
   | 'optional-many'
   | 'one-to-one'
   | 'zero-to-one'
-  | 'inheritance';
+  | 'inheritance'
+  | 'many-to-many';
 
 /**
  * Remove uma Foreign Key de uma tabela no SQL, suportando tanto
@@ -87,12 +88,28 @@ export function updateRelationshipCardinalityInSql(
   fromTable: string,
   fromCol: string,
   targetCardinality: EditableRelationshipCardinality,
-  currentPkCols: string[] = []
+  currentPkCols: string[] = [],
+  currentFkCols: string[] = []
 ): string {
   if (!sql || !fromTable || !fromCol) return sql;
 
   let updatedSql = sql;
   const isFromColPk = currentPkCols.some((c) => c.toLowerCase() === fromCol.toLowerCase());
+
+  if (targetCardinality === 'many-to-many') {
+    if (currentFkCols.length < 2) return sql;
+    const fkSet = new Set(currentFkCols.map((c) => c.toLowerCase()));
+    for (const pkCol of currentPkCols) {
+      if (!fkSet.has(pkCol.toLowerCase())) {
+        updatedSql = toggleColumnConstraintInSql(updatedSql, fromTable, pkCol, 'PRIMARY KEY', false);
+      }
+    }
+    for (const fkCol of currentFkCols) {
+      updatedSql = toggleColumnConstraintInSql(updatedSql, fromTable, fkCol, 'PRIMARY KEY', true);
+      updatedSql = toggleColumnConstraintInSql(updatedSql, fromTable, fkCol, 'UNIQUE', false);
+    }
+    return updatedSql;
+  }
 
   if (targetCardinality === 'inheritance') {
     for (const pkCol of currentPkCols) {

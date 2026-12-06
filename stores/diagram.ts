@@ -612,12 +612,14 @@ export const useDiagramStore = defineStore('diagram', {
       const table = this.schema.tables[fromTable];
       if (!fromTable || !fromCol || !table) return false;
       const currentPkCols = table.columns.filter((c) => c.isPk).map((c) => c.name);
+      const currentFkCols = table.columns.filter((c) => c.isFk).map((c) => c.name);
       const updatedSql = updateRelationshipCardinalityInSql(
         this.sqlCode,
         fromTable,
         fromCol,
         cardinality,
-        currentPkCols
+        currentPkCols,
+        currentFkCols
       );
       if (updatedSql === this.sqlCode) return false;
       this.setSql(updatedSql);
