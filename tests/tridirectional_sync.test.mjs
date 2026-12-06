@@ -1899,6 +1899,32 @@ console.log('--- Iniciando Bateria 30: Toggle de Constraints (PK, UQ, NN) em SQL
   assertEqual(simInline.schema.relationships.length, 0, '[Bateria 34 - Inline] Remove FK inline');
   assertEqual(simInline.schema.tables.perfis.columns.length, 2, '[Bateria 34 - Inline] Preserva coluna usuario_id');
   assertEqual(simInline.errors.length, 0, '[Bateria 34 - Inline] SQL válido após remover FK inline');
+
+  // Alternar tabela associativa N:N -> 1:0..N -> N:N
+  const m2mSql = [
+    'CREATE TABLE pedidos (id INT PRIMARY KEY);',
+    'CREATE TABLE produtos (id INT PRIMARY KEY);',
+    'CREATE TABLE itens_pedido (',
+    '  pedido_id INT,',
+    '  produto_id INT,',
+    '  PRIMARY KEY (pedido_id, produto_id),',
+    '  FOREIGN KEY (pedido_id) REFERENCES pedidos(id),',
+    '  FOREIGN KEY (produto_id) REFERENCES produtos(id)',
+    ');',
+  ].join('\n');
+
+  const simM2m = new TridirectionalSimulator(m2mSql, 'MySQL');
+  assertEqual(simM2m.schema.relationships[0].cardinality, 'many-to-many', '[Bateria 34 - N:N] Inicia como many-to-many');
+  simM2m.diagram.updateRelationshipCardinality('itens_pedido', 'pedido_id', 'zero-to-many');
+  const pedRel = simM2m.schema.relationships.find((r) => r.fromCol === 'pedido_id');
+  assertEqual(pedRel?.cardinality, 'zero-to-many', '[Bateria 34 - N:N] Sai de N:N para 1:0..N');
+  simM2m.diagram.updateRelationshipCardinality('itens_pedido', 'pedido_id', 'many-to-many');
+  assertEqual(
+    simM2m.schema.relationships.every((r) => r.cardinality === 'many-to-many'),
+    true,
+    '[Bateria 34 - N:N] Volta para N:N com PK composta'
+  );
+  assertEqual(simM2m.errors.length, 0, '[Bateria 34 - N:N] Zero erros');
 }
 
 // ============================================================================

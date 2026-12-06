@@ -92,6 +92,7 @@
       :relationship="activeEditedRelationship"
       :position="editedRelationshipPosition"
       :theme="isCanvasDark ? 'dark' : 'light'"
+      :can-be-many-to-many="canActiveRelBeManyToMany"
       @close="closeRelationshipEditor"
       @change-cardinality="handleRelationshipCardinalityChange"
       @remove="handleRemoveActiveRelationship"
@@ -320,6 +321,14 @@ const activeEditedRelationship = computed(() => {
         r.toCol === key.toCol
     ) || null
   );
+});
+
+const canActiveRelBeManyToMany = computed(() => {
+  const rel = activeEditedRelationship.value;
+  if (!rel || !tables.value) return false;
+  const fromTable = tables.value[rel.fromTable];
+  if (!fromTable) return false;
+  return fromTable.columns.filter((c) => c.isFk).length >= 2;
 });
 
 const isRelationshipSelected = (rel) => {
