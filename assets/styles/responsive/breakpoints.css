@@ -1,0 +1,10 @@
+:root {
+  --responsive-mobile-max: 599px;
+  --responsive-tablet-min: 600px;
+  --responsive-tablet-max: 1023px;
+  --responsive-notebook-min: 1024px;
+  --responsive-notebook-max: 1439px;
+  --responsive-desktop-min: 1440px;
+  --responsive-gutter: clamp(12px, 2vw, 24px);
+  --responsive-touch-target: 44px;
+}

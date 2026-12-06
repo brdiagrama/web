@@ -1,0 +1,47 @@
+.app .editor-workspace-body,
+.app .editor-container,
+.app .monaco-editor-instance {
+  min-width: 0;
+  min-height: 0;
+}
+
+@media (max-width: 1023px) {
+  .app .main-content .editor-header {
+    height: auto;
+    min-height: 56px;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .app .main-content .editor-header .brand-area {
+    flex: 1 1 100%;
+    justify-content: space-between;
+    min-width: 0;
+  }
+
+  .app .main-content .editor-header .editor-logo {
+    max-width: min(141px, 36vw);
+  }
+
+  .app .main-content .editor-header .header-actions {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .app .main-content .editor-header .header-actions > * {
+    flex-shrink: 0;
+  }
+
+  .app .editor-workspace-body {
+    flex: 1 1 0;
+  }
+}
+
+@media (max-width: 599px) {
+  .app .main-content .editor-header {
+    padding-inline: 8px;
+  }
+}

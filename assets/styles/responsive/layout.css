@@ -1,0 +1,113 @@
+.app {
+  width: 100%;
+  min-width: 0;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.app .main-content,
+.app .panel-shell,
+.app .editor-panel,
+.app .canvas-panel,
+.app .modeling-panel {
+  min-width: 0;
+  min-height: 0;
+}
+
+.app .main-content {
+  width: 100%;
+}
+
+.app .mobile-view-switcher {
+  display: none;
+}
+
+@media (min-width: 1024px) and (max-width: 1439px) {
+  .app .panel-shell.is-editor {
+    max-width: clamp(320px, 34vw, 464px);
+  }
+
+  .app .panel-shell.is-modeling {
+    max-width: clamp(260px, 23vw, 330px);
+  }
+}
+
+@media (max-width: 1023px) {
+  .app .main-content {
+    flex-direction: column;
+  }
+
+  .app .mobile-view-switcher {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: stretch;
+    gap: 4px;
+    width: 100%;
+    min-height: 48px;
+    padding: 4px max(8px, env(safe-area-inset-left)) 4px max(8px, env(safe-area-inset-right));
+    background: var(--clr-bg-surface);
+    border-bottom: 1px solid var(--clr-border);
+    z-index: 40;
+  }
+
+  .app .mobile-view-switcher button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: var(--responsive-touch-target);
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--clr-text-muted);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    touch-action: manipulation;
+  }
+
+  .app .mobile-view-switcher button.is-active {
+    background: var(--clr-hover);
+    color: var(--clr-primary);
+  }
+
+  .app .panel-shell.is-editor,
+  .app .panel-shell.is-modeling {
+    flex: 1 1 0;
+    width: 100% !important;
+    max-width: none;
+    height: auto;
+    border: 0;
+  }
+
+  .app .panel-shell.is-modeling.panel-hidden .table-list-scroll {
+    display: block !important;
+    overflow-y: auto !important;
+  }
+
+  .app .canvas-panel {
+    flex: 1 1 0;
+    width: 100%;
+    height: auto;
+  }
+
+  .app .mobile-view-hidden {
+    display: none !important;
+  }
+
+  .app .mobile-editor-close {
+    display: none;
+  }
+}
+
+@media (max-width: 599px) {
+  .app .mobile-view-switcher {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  .app .mobile-view-switcher button {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+}

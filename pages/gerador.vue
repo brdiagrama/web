@@ -91,7 +91,7 @@ const MODELING_SNAP_THRESHOLD = 150;
 const availableTableNames = computed(() => Object.keys(tables.value));
 
 onMounted(() => {
-  isMobile.value = window.innerWidth < 768;
+  isMobile.value = window.innerWidth < 1024;
   window.addEventListener('resize', onResizeWindow);
   window.addEventListener('keydown', handleGlobalKeyDown);
 
@@ -138,7 +138,7 @@ const handleGlobalKeyDown = (e) => {
 };
 
 const onResizeWindow = () => {
-  isMobile.value = window.innerWidth < 768;
+  isMobile.value = window.innerWidth < 1024;
 };
 
 const startResize = (e) => {
@@ -247,14 +247,25 @@ const toggleEditor = () => {
   if (isMobile.value) {
     if (activeTab.value === 'editor') {
       activeTab.value = 'diagram';
-      isEditorVisible.value = false;
     } else {
       activeTab.value = 'editor';
-      isEditorVisible.value = true;
     }
   } else {
     isEditorVisible.value = !isEditorVisible.value;
   }
+};
+
+const setMobileView = (view) => {
+  activeTab.value = view;
+};
+
+const handleModelingCollapse = () => {
+  if (isMobile.value) {
+    setMobileView('diagram');
+    return;
+  }
+
+  toggleModeling();
 };
 
 const toggleProblemsPanel = () => {
@@ -317,6 +328,37 @@ const exportDiagramSVG = () => {
 <template>
   <div class="app" role="application" aria-label="Gerador BrDiagrama">
     <main class="main-content">
+      <nav
+        v-if="isMobile"
+        class="mobile-view-switcher"
+        aria-label="Selecionar painel do gerador"
+      >
+        <button
+          type="button"
+          :class="{ 'is-active': activeTab === 'diagram' }"
+          :aria-pressed="activeTab === 'diagram'"
+          @click="setMobileView('diagram')"
+        >
+          Diagrama
+        </button>
+        <button
+          type="button"
+          :class="{ 'is-active': activeTab === 'editor' }"
+          :aria-pressed="activeTab === 'editor'"
+          @click="setMobileView('editor')"
+        >
+          SQL
+        </button>
+        <button
+          type="button"
+          :class="{ 'is-active': activeTab === 'modeling' }"
+          :aria-pressed="activeTab === 'modeling'"
+          @click="setMobileView('modeling')"
+        >
+          Modelagem
+        </button>
+      </nav>
+
       <!-- Coluna da Esquerda (Editor + Barra de Redimensionamento) -->
       <div
         v-if="!isMobile || activeTab === 'editor'"
@@ -345,15 +387,6 @@ const exportDiagramSVG = () => {
             @toggleEditor="toggleEditor"
             @fileImport="handleFileImport"
           />
-
-          <button
-            v-if="isMobile && activeTab === 'editor'"
-            class="mobile-editor-close"
-            @click="toggleEditor"
-            title="Fechar editor"
-          >
-            ✕
-          </button>
 
           <div class="editor-workspace-body">
             <MonacoEditorPanel
@@ -430,7 +463,10 @@ const exportDiagramSVG = () => {
       </v-tooltip>
 
       <!-- Área do Diagrama Canvas -->
-      <DiagramWorkspace ref="workspaceRef" />
+      <DiagramWorkspace
+        ref="workspaceRef"
+        :class="{ 'mobile-view-hidden': isMobile && activeTab !== 'diagram' }"
+      />
 
       <!-- Barra Lateral Colapsada Modelagem (Direita - Espelhada ao Editor) -->
       <v-tooltip 
@@ -459,7 +495,7 @@ const exportDiagramSVG = () => {
 
       <!-- Coluna da Direita (Painel de Modelagem ER) -->
       <div
-        v-if="!isMobile"
+        v-if="!isMobile || activeTab === 'modeling'"
         class="panel-shell is-modeling"
         :class="{ 
           'no-transition': isModelingResizing, 
@@ -467,7 +503,7 @@ const exportDiagramSVG = () => {
           'theme-dark': isModelingDark,
           'theme-light': !isModelingDark
         }"
-        :style="{ width: isModelingVisible ? (modelingWidth + 8) + 'px' : '0px' }"
+        :style="{ width: isMobile ? '100%' : (isModelingVisible ? (modelingWidth + 8) + 'px' : '0px') }"
       >
         <!-- Barra de Redimensionamento (Arrastar à esquerda do painel direito) -->
         <v-tooltip 
@@ -496,7 +532,7 @@ const exportDiagramSVG = () => {
         <ModelingSidebarPanel
           :tables="tables"
           :table-order="tableOrder"
-          @collapse="toggleModeling"
+          @collapse="handleModelingCollapse"
           @add-table="handleAddTableFromPanel"
           @focus-table="handleFocusTableFromPanel"
         />

@@ -1,0 +1,69 @@
+@media (max-width: 1023px) {
+  .app .main-content .diagram-toolbar {
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    left: 50%;
+    max-width: calc(100% - 20px);
+    overflow-x: auto;
+    gap: 2px;
+    padding: 5px;
+    scrollbar-width: none;
+  }
+
+  .app .main-content .diagram-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .app .main-content .diagram-toolbar .zoom-label {
+    display: none;
+  }
+
+  .app .main-content .diagram-toolbar button,
+  .app .main-content .editor-header .header-actions button,
+  .app .main-content .modeling-panel button {
+    min-width: var(--responsive-touch-target);
+    min-height: var(--responsive-touch-target);
+  }
+
+  .app .main-content .modeling-header {
+    padding-inline: 12px;
+  }
+
+  .app .main-content .action-bar {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .app .main-content .table-list-scroll {
+    padding: 10px 12px;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (max-width: 599px) {
+  .app .main-content .diagram-toolbar {
+    max-width: calc(100% - 16px);
+  }
+
+  .app .main-content .diagram-toolbar button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .app .main-content .modeling-panel .action-bar {
+    padding: 8px;
+  }
+
+  .app .main-content .modeling-panel .table-list-scroll {
+    padding: 8px;
+  }
+}
+
+@media (min-width: 1440px) {
+  .app .panel-shell.is-editor {
+    max-width: min(38vw, 760px);
+  }
+
+  .app .panel-shell.is-modeling {
+    max-width: min(28vw, 520px);
+  }
+}

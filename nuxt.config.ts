@@ -47,7 +47,12 @@ export default defineNuxtConfig({
     }
   },
   css: [
-    '~/assets/styles/global.css'
+    '~/assets/styles/global.css',
+    '~/assets/styles/responsive/breakpoints.css',
+    '~/assets/styles/responsive/layout.css',
+    '~/assets/styles/responsive/editor.css',
+    '~/assets/styles/responsive/diagram.css',
+    '~/assets/styles/responsive/components.css'
   ],
   app: {
     head: {
