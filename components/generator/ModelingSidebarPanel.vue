@@ -381,7 +381,20 @@ let pendingTableRemoval: { timer: ReturnType<typeof setTimeout>; commit: () => v
 let pendingColRemoval: { timer: ReturnType<typeof setTimeout>; commit: () => void } | null = null;
 const containerHeightTimers = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
 
-const animateColumnsContainerHeight = (tableName: string, mutate: () => void) => {
+const clearRowShiftStyles = (listEl: HTMLElement) => {
+  const rows = listEl.querySelectorAll(".column-row");
+  rows.forEach((node) => {
+    const row = node as HTMLElement;
+    row.style.transform = "";
+    row.style.transition = "";
+  });
+};
+
+const animateColumnsContainerHeight = (
+  tableName: string,
+  mutate: () => void,
+  shiftFromIndex?: number
+) => {
   const cardEl = scrollContainerRef.value?.querySelector(
     `[data-table-name="${CSS.escape(tableName)}"]`
   ) as HTMLElement | null;
@@ -396,6 +409,7 @@ const animateColumnsContainerHeight = (tableName: string, mutate: () => void) =>
   if (prevTimer) {
     clearTimeout(prevTimer);
     containerHeightTimers.delete(listEl);
+    clearRowShiftStyles(listEl);
   }
 
   const prevHeight = listEl.getBoundingClientRect().height;
@@ -405,29 +419,57 @@ const animateColumnsContainerHeight = (tableName: string, mutate: () => void) =>
     listEl.style.transition = "none";
     listEl.style.height = "auto";
     const nextHeight = listEl.scrollHeight;
+    const deltaHeight = prevHeight - nextHeight;
 
-    if (Math.abs(nextHeight - prevHeight) < 1) {
+    if (Math.abs(deltaHeight) < 1) {
       listEl.style.height = "";
       listEl.style.transition = "";
       listEl.style.overflow = "";
       return;
     }
 
+    const shiftedRows: HTMLElement[] = [];
+    if (shiftFromIndex !== undefined && deltaHeight > 0) {
+      const rows = listEl.querySelectorAll(".column-row");
+      rows.forEach((node, idx) => {
+        if (idx >= shiftFromIndex) {
+          const row = node as HTMLElement;
+          row.style.transition = "none";
+          row.style.transform = `translateY(${deltaHeight}px)`;
+          shiftedRows.push(row);
+        }
+      });
+    }
+
     listEl.style.overflow = "hidden";
     listEl.style.height = `${prevHeight}px`;
-    // Força reflow para a transição partir da altura anterior
+    // Força reflow para a transição partir da altura e posição anteriores
     void listEl.offsetHeight;
 
-    listEl.style.transition = "height 0.18s cubic-bezier(0.2, 0, 0, 1)";
-    listEl.style.height = `${nextHeight}px`;
+    const startTransition = () => {
+      listEl.style.transition = "height 0.18s cubic-bezier(0.2, 0, 0, 1)";
+      listEl.style.height = `${nextHeight}px`;
 
-    const timer = setTimeout(() => {
-      listEl.style.height = "";
-      listEl.style.transition = "";
-      listEl.style.overflow = "";
-      containerHeightTimers.delete(listEl);
-    }, 185);
-    containerHeightTimers.set(listEl, timer);
+      for (const row of shiftedRows) {
+        row.style.transition = "transform 0.18s cubic-bezier(0.2, 0, 0, 1)";
+        row.style.transform = "translateY(0)";
+      }
+
+      const timer = setTimeout(() => {
+        listEl.style.height = "";
+        listEl.style.transition = "";
+        listEl.style.overflow = "";
+        clearRowShiftStyles(listEl);
+        containerHeightTimers.delete(listEl);
+      }, 185);
+      containerHeightTimers.set(listEl, timer);
+    };
+
+    if (shiftedRows.length > 0) {
+      requestAnimationFrame(startTransition);
+    } else {
+      startTransition();
+    }
   });
 };
 
@@ -484,10 +526,14 @@ const handleRemoveColumn = (table: Table, col: Column, colIndex: number) => {
   const colName = col.name;
   const commit = () => {
     isCommittingReorder.value = true;
-    animateColumnsContainerHeight(tableName, () => {
-      removeColumn(tableName, colName, resolvedIdx);
-      removingColKeys.value = new Set();
-    });
+    animateColumnsContainerHeight(
+      tableName,
+      () => {
+        removeColumn(tableName, colName, resolvedIdx);
+        removingColKeys.value = new Set();
+      },
+      resolvedIdx
+    );
     requestAnimationFrame(() => {
       isCommittingReorder.value = false;
     });
@@ -1948,7 +1994,6 @@ watch(
   margin-top: 0;
 }
 
-.columns-table-view.is-committing-reorder,
 .columns-table-view.is-committing-reorder * {
   transition: none !important;
 }
