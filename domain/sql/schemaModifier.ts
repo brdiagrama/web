@@ -111,7 +111,7 @@ export function replaceTableNameInSql(
  * Localiza os limites (prefix, body, suffix) do bloco CREATE TABLE de uma tabela,
  * respeitando parênteses aninhados (como VARCHAR(20), DECIMAL(10,2)) e strings/comentários.
  */
-function extractTableBlock(sql: string, tableName: string): { prefix: string; body: string; suffix: string } | null {
+export function extractTableBlock(sql: string, tableName: string): { prefix: string; body: string; suffix: string } | null {
   if (!sql || !tableName) return null;
 
   const escapeRegExp = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -813,7 +813,8 @@ function togglePrimaryKeyInTableBody(body: string, colName: string, enabled: boo
     }
 
     if (CONSTRAINT_REGEX_MAP['PRIMARY KEY'].test(trimmed)) {
-      const colNameMatch = trimmed.match(/^[`"']?([^`"'\s,(]+)[`"']?/);
+      const withoutLeadingComments = trimmed.replace(/^(?:\s*--[^\n]*\r?\n|\s*\/\*[\s\S]*?\*\/)*/g, '').trim();
+      const colNameMatch = withoutLeadingComments.match(/^[`"']?([^`"'\s,(]+)[`"']?/);
       if (colNameMatch) addPkUnique(colNameMatch[1]);
       cleanedDefs.push(def.replace(CONSTRAINT_REGEX_MAP['PRIMARY KEY'], ''));
     } else {
@@ -828,7 +829,7 @@ function togglePrimaryKeyInTableBody(body: string, colName: string, enabled: boo
   if (nextPks.length === 1) {
     const targetCol = nextPks[0];
     const escapedTarget = targetCol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const targetRegex = new RegExp(`^\\s*[\`"']?${escapedTarget}[\`"']?(?=[\\s])`, 'i');
+    const targetRegex = new RegExp(`^(?:\\s*--[^\\n]*\\r?\\n|\\s*\\/\\*[\\s\\S]*?\\*\\/)*\\s*[\`"']?${escapedTarget}[\`"']?(?=[\\s])`, 'i');
     for (let i = 0; i < cleanedDefs.length; i++) {
       if (targetRegex.test(cleanedDefs[i])) {
         const trailingMatch = cleanedDefs[i].match(/(\s*(?:--.*)?)$/);

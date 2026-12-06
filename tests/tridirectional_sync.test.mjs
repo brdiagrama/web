@@ -1830,6 +1830,78 @@ console.log('--- Iniciando Bateria 30: Toggle de Constraints (PK, UQ, NN) em SQL
 }
 
 // ============================================================================
+// BATERIA 34: EDIÇÃO DE CARDINALIDADE E REMOÇÃO DE RELACIONAMENTOS (FK RODAPÉ E INLINE)
+// ============================================================================
+{
+  console.log('Executando Bateria 34: Edição de cardinalidade e remoção de relacionamentos...');
+
+  const relSql = [
+    'CREATE TABLE clientes (',
+    '  id INT PRIMARY KEY,',
+    '  nome VARCHAR(100)',
+    ');',
+    '',
+    'CREATE TABLE pedidos (',
+    '  id INT PRIMARY KEY,',
+    '  -- Um Pedido pertence a um Cliente',
+    '  cliente_id INT NOT NULL,',
+    '  FOREIGN KEY (cliente_id) REFERENCES clientes(id)',
+    ');',
+  ].join('\n');
+
+  const simRel = new TridirectionalSimulator(relSql, 'MySQL');
+  assertEqual(simRel.schema.relationships.length, 1, '[Bateria 34] Detecta 1 relacionamento inicial');
+  assertEqual(simRel.schema.relationships[0].cardinality, 'zero-to-many', '[Bateria 34] Cardinalidade inicial 1:N obrigatório (zero-to-many)');
+
+  // 1:N obrigatório -> 1:1 obrigatório
+  simRel.diagram.updateRelationshipCardinality('pedidos', 'cliente_id', 'one-to-one');
+  assertEqual(simRel.schema.relationships[0].cardinality, 'one-to-one', '[Bateria 34] Converte para 1:1 obrigatório (one-to-one)');
+  assertEqual(simRel.errors.length, 0, '[Bateria 34] Zero erros após 1:1 obrigatório');
+
+  // 1:1 obrigatório -> 1:1 opcional
+  simRel.diagram.updateRelationshipCardinality('pedidos', 'cliente_id', 'zero-to-one');
+  assertEqual(simRel.schema.relationships[0].cardinality, 'zero-to-one', '[Bateria 34] Converte para 1:1 opcional (zero-to-one)');
+
+  // 1:1 opcional -> 1:N opcional
+  simRel.diagram.updateRelationshipCardinality('pedidos', 'cliente_id', 'optional-many');
+  assertEqual(simRel.schema.relationships[0].cardinality, 'optional-many', '[Bateria 34] Converte para 1:N opcional (optional-many)');
+
+  // 1:N opcional -> Herança (IS-A)
+  simRel.diagram.updateRelationshipCardinality('pedidos', 'cliente_id', 'inheritance');
+  assertEqual(simRel.schema.relationships[0].cardinality, 'inheritance', '[Bateria 34] Converte para Herança (IS-A)');
+  assertEqual(simRel.schema.tables.pedidos.isInheritance, true, '[Bateria 34] Tabela marcada como isInheritance');
+
+  // Herança -> volta para 1:N obrigatório
+  simRel.diagram.updateRelationshipCardinality('pedidos', 'cliente_id', 'zero-to-many');
+  assertEqual(simRel.schema.relationships[0].cardinality, 'zero-to-many', '[Bateria 34] Volta de Herança para 1:N obrigatório');
+
+  // Remover relacionamento (FK no rodapé)
+  simRel.diagram.removeRelationship('pedidos', 'cliente_id', 'clientes');
+  assertEqual(simRel.schema.relationships.length, 0, '[Bateria 34] Relacionamento de rodapé removido');
+  assertEqual(simRel.schema.tables.pedidos.columns.length, 2, '[Bateria 34] Colunas preservadas após remover FK');
+  assertEqual(simRel.errors.length, 0, '[Bateria 34] SQL válido após remover FK de rodapé');
+
+  // Remover relacionamento (FK inline no PostgreSQL)
+  const inlineFkSql = [
+    'CREATE TABLE usuarios (',
+    '  id SERIAL PRIMARY KEY',
+    ');',
+    '',
+    'CREATE TABLE perfis (',
+    '  id SERIAL PRIMARY KEY,',
+    '  usuario_id INT UNIQUE REFERENCES usuarios(id) ON DELETE CASCADE',
+    ');',
+  ].join('\n');
+
+  const simInline = new TridirectionalSimulator(inlineFkSql, 'PostgreSQL');
+  assertEqual(simInline.schema.relationships.length, 1, '[Bateria 34 - Inline] Detecta FK inline');
+  simInline.diagram.removeRelationship('perfis', 'usuario_id', 'usuarios');
+  assertEqual(simInline.schema.relationships.length, 0, '[Bateria 34 - Inline] Remove FK inline');
+  assertEqual(simInline.schema.tables.perfis.columns.length, 2, '[Bateria 34 - Inline] Preserva coluna usuario_id');
+  assertEqual(simInline.errors.length, 0, '[Bateria 34 - Inline] SQL válido após remover FK inline');
+}
+
+// ============================================================================
 // RELATÓRIO FINAL
 // ============================================================================
 console.log(`\n========================================================`);

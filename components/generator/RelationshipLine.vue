@@ -13,6 +13,8 @@
       class="connector-hitbox"
       @mouseenter="onHover"
       @mouseleave="onUnhover"
+      @pointerdown.stop
+      @click.stop="onSelect"
     />
 
     <path
@@ -72,12 +74,15 @@ const props = defineProps({
   selectedTables: { type: Set, default: () => new Set() },
   hoveredColumn: { type: Object, default: null },
   detailLevel: { type: String, default: "full" },
+  isSelected: { type: Boolean, default: false },
 });
+
+const emit = defineEmits(["select"]);
 
 const isHovered = ref(false);
 
 const isActive = computed(() => {
-  if (isHovered.value) return true;
+  if (props.isSelected || isHovered.value) return true;
 
   if (
     props.selectedTables.has(props.relationship.fromTable) ||
@@ -102,9 +107,16 @@ const isActive = computed(() => {
 
 const isFlowAnimated = computed(() => {
   if (!isActive.value) return false;
-  if (isHovered.value || props.hoveredColumn) return true;
+  if (props.isSelected || isHovered.value || props.hoveredColumn) return true;
   return props.selectedTables.size <= 10;
 });
+
+const onSelect = (event) => {
+  emit("select", {
+    relationship: props.relationship,
+    position: { x: event.clientX, y: event.clientY },
+  });
+};
 
 const onHover = () => {
   isHovered.value = true;
