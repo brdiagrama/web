@@ -1201,10 +1201,13 @@ watch(
                     @mouseleave="handleRowMouseLeave(table, colIndex)"
                   >
                     <button
-                      v-if="table.columns.length > 1"
                       type="button"
                       class="column-drag-handle"
-                      data-tooltip="Arrastar para reordenar"
+                      :class="{ 'is-hidden': table.columns.length <= 1 }"
+                      :disabled="table.columns.length <= 1"
+                      :tabindex="table.columns.length > 1 ? 0 : -1"
+                      :aria-hidden="table.columns.length <= 1 ? 'true' : undefined"
+                      :data-tooltip="table.columns.length > 1 ? 'Arrastar para reordenar' : undefined"
                       aria-label="Arrastar para reordenar coluna"
                       @pointerdown.stop="hideSharedTooltip(); startColumnDrag(table, colIndex, $event)"
                       @click.stop
@@ -1994,7 +1997,7 @@ watch(
   margin-top: 0;
 }
 
-.columns-table-view.is-committing-reorder * {
+.columns-table-view.is-committing-reorder *:not(.column-drag-handle) {
   transition: none !important;
 }
 
@@ -2072,6 +2075,12 @@ watch(
   cursor: grab;
   touch-action: none;
   transition: opacity 0.15s ease, color 0.15s ease, background-color 0.15s ease, transform 0.1s ease;
+}
+
+.column-drag-handle.is-hidden {
+  opacity: 0 !important;
+  transform: scale(0.7);
+  pointer-events: none;
 }
 
 .column-row:hover .column-drag-handle {
