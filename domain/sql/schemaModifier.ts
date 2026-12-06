@@ -568,27 +568,56 @@ export function addColumnToTableInSql(
     return `${prefix}\n  ${colDefinition}\n${suffix}`;
   }
 
-  const lastLine = lines[lastNonEmptyIdx];
-  const indentMatch = lastLine.match(/^(\s*)/);
+  const TABLE_CONSTRAINT_LINE = /^(?:CONSTRAINT|PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE|CHECK|INDEX|KEY|FULLTEXT|SPATIAL)\b/i;
+
+  // Recua sobre constraints de tabela (e comentários/linhas em branco que as precedem)
+  // para inserir a nova coluna sempre acima das constraints no rodapé
+  let insertAfterIdx = lastNonEmptyIdx;
+  let hasTrailingConstraints = false;
+  while (insertAfterIdx >= 0) {
+    const trimmed = lines[insertAfterIdx].trim();
+    if (!trimmed || trimmed.startsWith('--')) {
+      insertAfterIdx--;
+      continue;
+    }
+    if (TABLE_CONSTRAINT_LINE.test(trimmed)) {
+      hasTrailingConstraints = true;
+      insertAfterIdx--;
+      continue;
+    }
+    break;
+  }
+
+  if (insertAfterIdx < 0) {
+    const firstNonEmptyIdx = lines.findIndex((l) => l.trim().length > 0);
+    const indentMatch = lines[firstNonEmptyIdx]?.match(/^(\s*)/);
+    const indent = indentMatch ? indentMatch[1] : '  ';
+    lines.splice(firstNonEmptyIdx, 0, `${indent}${colDefinition},`);
+    return `${prefix}${lines.join('\n')}${suffix}`;
+  }
+
+  const targetLine = lines[insertAfterIdx];
+  const indentMatch = targetLine.match(/^(\s*)/);
   const indent = indentMatch ? indentMatch[1] : '  ';
 
-  let updatedLastLine = lastLine;
-  const trailingCommentMatch = lastLine.match(/(\s*--.*)$/);
+  let updatedTargetLine = targetLine;
+  const trailingCommentMatch = targetLine.match(/(\s*--.*)$/);
   if (trailingCommentMatch) {
-    const codePart = lastLine.slice(0, trailingCommentMatch.index).trimEnd();
+    const codePart = targetLine.slice(0, trailingCommentMatch.index).trimEnd();
     const commentPart = trailingCommentMatch[1];
     if (!codePart.endsWith(',')) {
-      updatedLastLine = `${codePart},${commentPart}`;
+      updatedTargetLine = `${codePart},${commentPart}`;
     }
   } else {
-    const trimmed = lastLine.trimEnd();
+    const trimmed = targetLine.trimEnd();
     if (!trimmed.endsWith(',')) {
-      updatedLastLine = `${trimmed},`;
+      updatedTargetLine = `${trimmed},`;
     }
   }
 
-  lines[lastNonEmptyIdx] = updatedLastLine;
-  lines.splice(lastNonEmptyIdx + 1, 0, `${indent}${colDefinition}`);
+  lines[insertAfterIdx] = updatedTargetLine;
+  const newColLine = hasTrailingConstraints ? `${indent}${colDefinition},` : `${indent}${colDefinition}`;
+  lines.splice(insertAfterIdx + 1, 0, newColLine);
 
   const newBody = lines.join('\n');
   return `${prefix}${newBody}${suffix}`;

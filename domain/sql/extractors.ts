@@ -122,11 +122,18 @@ export function extractTable(ast: any, index = 0): Table {
         isInheritance: false
     };
 
+    // 1º passe: extrai todas as colunas antes de aplicar constraints de tabela,
+    // garantindo que PRIMARY KEY (...) / UNIQUE (...) funcionem em qualquer posição do bloco
     ast.create_definitions.forEach((def: any) => {
         if (def.resource === 'column') {
             const column = extractColumnFromDefinition(def);
             tableData.columns.push(column);
-        } else if (def.resource === 'constraint') {
+        }
+    });
+
+    // 2º passe: aplica constraints de tabela (PRIMARY KEY composta, UNIQUE, etc.)
+    ast.create_definitions.forEach((def: any) => {
+        if (def.resource === 'constraint') {
             applyTableConstraint(def, tableData);
         }
     });

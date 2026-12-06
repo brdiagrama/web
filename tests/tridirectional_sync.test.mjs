@@ -1756,6 +1756,80 @@ console.log('--- Iniciando Bateria 30: Toggle de Constraints (PK, UQ, NN) em SQL
 }
 
 // ============================================================================
+// BATERIA 33: PK COMPOSTA + ADICIONAR COLUNA + REORDENAÇÃO + CONSTRAINT NO MEIO
+// ============================================================================
+{
+  console.log('Executando Bateria 33: PK composta + adicionar coluna + reordenação sem perder isPk...');
+
+  // 1. Fluxo da UI: ativa PK composta -> adiciona nova coluna -> arrasta coluna PK para o fim
+  const baseSql = [
+    'CREATE TABLE pedidos_itens (',
+    '  pedido_id INT PRIMARY KEY,',
+    '  produto_id INT NOT NULL',
+    ');',
+  ].join('\n');
+
+  const simPk = new TridirectionalSimulator(baseSql, 'MySQL');
+  simPk.diagram.toggleColumnConstraint('pedidos_itens', 'produto_id', 'PRIMARY KEY', true);
+  simPk.diagram.addColumn('pedidos_itens', 'quantidade', 'INT');
+
+  const expectedAfterAdd = [
+    'CREATE TABLE pedidos_itens (',
+    '  pedido_id INT,',
+    '  produto_id INT NOT NULL,',
+    '  quantidade INT,',
+    '  PRIMARY KEY (pedido_id, produto_id)',
+    ');',
+  ].join('\n');
+
+  assertEqual(
+    simPk.sqlCode,
+    expectedAfterAdd,
+    '[Bateria 33 - AddColumn com PK composta] Nova coluna inserida acima de PRIMARY KEY (...)'
+  );
+  assertEqual(
+    simPk.schema.tables.pedidos_itens.columns.map((c) => `${c.name}:${c.isPk}`).join(','),
+    'pedido_id:true,produto_id:true,quantidade:false',
+    '[Bateria 33 - AddColumn] Flags isPk preservadas após adicionar coluna'
+  );
+
+  // Arrasta pedido_id (índice 0) para a última posição (índice 2)
+  simPk.diagram.reorderColumn('pedidos_itens', 0, 2);
+
+  assertEqual(
+    simPk.schema.tables.pedidos_itens.columns.map((c) => `${c.name}:${c.isPk}`).join(','),
+    'produto_id:true,quantidade:false,pedido_id:true',
+    '[Bateria 33 - Reorder] pedido_id mantém isPk=true após ser arrastada para o fim'
+  );
+  assertEqual(simPk.errors.length, 0, '[Bateria 33 - Reorder] Zero erros de sintaxe');
+
+  // 2. SQL colado manualmente com PRIMARY KEY composta no meio da tabela + arraste por baixo dela
+  const manualMidPkSql = [
+    'CREATE TABLE manual_pk (',
+    '  a INT,',
+    '  PRIMARY KEY (a, c),',
+    '  b VARCHAR(50),',
+    '  c INT',
+    ');',
+  ].join('\n');
+
+  const simManual = new TridirectionalSimulator(manualMidPkSql, 'MySQL');
+  assertEqual(
+    simManual.schema.tables.manual_pk.columns.map((c) => `${c.name}:${c.isPk}`).join(','),
+    'a:true,b:false,c:true',
+    '[Bateria 33 - Constraint no meio] 2 passes em extractTable marcam c como isPk mesmo declarada após PRIMARY KEY'
+  );
+
+  // Arrasta coluna "a" para o final (abaixo da linha PRIMARY KEY)
+  simManual.diagram.reorderColumn('manual_pk', 0, 2);
+  assertEqual(
+    simManual.schema.tables.manual_pk.columns.map((c) => `${c.name}:${c.isPk}`).join(','),
+    'b:false,c:true,a:true',
+    '[Bateria 33 - Constraint no meio + Reorder] Coluna "a" continua com isPk=true mesmo após ir para baixo da constraint'
+  );
+}
+
+// ============================================================================
 // RELATÓRIO FINAL
 // ============================================================================
 console.log(`\n========================================================`);
