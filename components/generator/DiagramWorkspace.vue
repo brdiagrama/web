@@ -155,12 +155,10 @@
 
     <DiagramToolbar
       :zoom-level="diagramStore.zoom"
-      :is-pan-mode="diagramStore.isPanMode"
       :is-grid-visible="diagramStore.isGridVisible"
       @zoom-in="diagramCanvasRef?.zoomIn()"
       @zoom-out="diagramCanvasRef?.zoomOut()"
       @reset-zoom="diagramCanvasRef?.resetZoom()"
-      @toggle-pan="diagramStore.togglePanMode()"
       @toggle-grid="diagramStore.toggleGrid()"
     />
 
