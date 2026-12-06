@@ -1,5 +1,6 @@
 @media (max-width: 1023px) {
   .app .main-content .diagram-toolbar {
+    position: fixed;
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     left: 50%;
     max-width: calc(100% - 20px);
@@ -7,6 +8,7 @@
     gap: 2px;
     padding: 5px;
     scrollbar-width: none;
+    z-index: 55;
   }
 
   .app .main-content .diagram-toolbar::-webkit-scrollbar {
@@ -49,6 +51,17 @@
     min-height: 40px;
   }
 
+  .app .main-content .modeling-panel .flag-toggle-btn {
+    min-width: 36px;
+    min-height: 32px;
+    height: 28px;
+    padding-inline: 4px;
+  }
+
+  .app .main-content .modeling-panel .delete-column-btn {
+    opacity: 0.75;
+  }
+
   .app .main-content .modeling-panel .action-bar {
     padding: 8px;
   }
@@ -65,6 +78,10 @@
     justify-content: center;
     overflow: visible;
     row-gap: 2px;
+  }
+
+  .app .main-content .canvas-beta-toast {
+    bottom: calc(110px + env(safe-area-inset-bottom, 0px));
   }
 }
 
