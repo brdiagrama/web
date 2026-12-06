@@ -243,6 +243,87 @@ const handleColumnTypeSelect = (table: Table, col: any, colIndex: number, select
   applyColumnTypeChange(table, col, colIndex, selectedType);
 };
 
+// 1 único tooltip compartilhado para todos os botões da lista (evita centenas de VOverlay)
+const sharedTooltip = ref<{ open: boolean; text: string; target: HTMLElement | null; key: number }>({
+  open: false,
+  text: "",
+  target: null,
+  key: 0,
+});
+
+const handlePanelTooltipOver = (event: MouseEvent) => {
+  if (columnDrag.value?.isDragging) {
+    sharedTooltip.value.open = false;
+    return;
+  }
+  const el = (event.target as HTMLElement | null)?.closest("[data-tooltip]") as HTMLElement | null;
+  if (!el) return;
+  const text = el.getAttribute("data-tooltip");
+  if (!text) return;
+
+  if (sharedTooltip.value.target === el && sharedTooltip.value.open) return;
+
+  const isSameTarget = sharedTooltip.value.target === el;
+  sharedTooltip.value = {
+    open: true,
+    text,
+    target: el,
+    key: isSameTarget ? sharedTooltip.value.key : sharedTooltip.value.key + 1,
+  };
+};
+
+const handlePanelTooltipOut = (event: MouseEvent) => {
+  const target = sharedTooltip.value.target;
+  if (!target) return;
+  const related = event.relatedTarget as Node | null;
+  if (related && target.contains(related)) return;
+  sharedTooltip.value.open = false;
+};
+
+const hideSharedTooltip = () => {
+  if (sharedTooltip.value.open) {
+    sharedTooltip.value.open = false;
+  }
+};
+
+// 1 único ColumnTypeAutocomplete compartilhado para todos os inputs de tipo no painel
+const sharedTypeAutocompleteRef = ref<InstanceType<typeof ColumnTypeAutocomplete> | null>(null);
+const activeTypeAutocomplete = ref<{
+  table: Table;
+  col: Column;
+  colIndex: number;
+  activator: HTMLElement | null;
+} | null>(null);
+
+const activeTypeAutocompleteValue = computed(() => {
+  const ctx = activeTypeAutocomplete.value;
+  if (!ctx) return "";
+  return getColTypeValue(ctx.table, ctx.col, ctx.colIndex);
+});
+
+const openSharedTypeAutocomplete = (table: Table, col: Column, colIndex: number, event: Event) => {
+  const inputEl = event.target as HTMLElement | null;
+  const sizerEl = inputEl?.closest(".column-type-input-sizer") as HTMLElement | null;
+  activeTypeAutocomplete.value = { table, col, colIndex, activator: sizerEl || inputEl };
+  nextTick(() => {
+    sharedTypeAutocompleteRef.value?.open();
+  });
+};
+
+const closeSharedTypeAutocomplete = () => {
+  sharedTypeAutocompleteRef.value?.close();
+};
+
+const handleSharedTypeKeydown = (event: KeyboardEvent) => {
+  sharedTypeAutocompleteRef.value?.onKeydown(event);
+};
+
+const handleSharedTypeSelect = (selectedType: string) => {
+  const ctx = activeTypeAutocomplete.value;
+  if (!ctx) return;
+  handleColumnTypeSelect(ctx.table, ctx.col, ctx.colIndex, selectedType);
+};
+
 const handleColumnBlur = (table: Table, col: Column, colIndex: number) => {
   const key = getColKey(table, colIndex);
   const currentVal = localColValues.value[key];
@@ -895,7 +976,14 @@ watch(
     </div>
 
     <!-- Lista de Tabelas em Acordeão Limpo (Frameless) -->
-    <div ref="scrollContainerRef" class="table-list-scroll">
+    <div
+      ref="scrollContainerRef"
+      class="table-list-scroll"
+      @mouseover="handlePanelTooltipOver"
+      @mouseout="handlePanelTooltipOut"
+      @pointerdown="hideSharedTooltip"
+      @scroll.passive="hideSharedTooltip"
+    >
       <div v-if="tableList.length === 0" class="empty-state">
         <div class="empty-icon-wrap" aria-hidden="true">
           <Database :size="28" />
@@ -966,39 +1054,24 @@ watch(
 
             <div class="card-meta">
               <span class="column-count">{{ table.columns.length }} campos</span>
-              <v-tooltip
-                text="Centralizar no canvas"
-                location="top"
-                :theme="isModelingDark ? 'dark' : 'light'"
+              <button
+                type="button"
+                class="focus-table-btn"
+                data-tooltip="Centralizar no canvas"
+                aria-label="Centralizar no canvas"
+                @click.stop="handleFocusTable(table.name)"
               >
-                <template #activator="{ props: tooltipProps }">
-                  <button
-                    v-bind="tooltipProps"
-                    type="button"
-                    class="focus-table-btn"
-                    aria-label="Centralizar no canvas"
-                    @click.stop="handleFocusTable(table.name)"
-                  >
-                    <LocateFixed :size="13" />
-                  </button>
-                </template>
-              </v-tooltip>
-              <v-tooltip
-                text="Excluir tabela"
-                location="top"
-                :theme="isModelingDark ? 'dark' : 'light'"
+                <LocateFixed :size="13" />
+              </button>
+              <button
+                type="button"
+                class="delete-table-btn"
+                data-tooltip="Excluir tabela"
+                aria-label="Excluir tabela"
+                @click.stop="handleRemoveTable(table)"
               >
-                <template #activator="{ props: tooltipProps }">
-                  <button
-                    v-bind="tooltipProps"
-                    class="delete-table-btn"
-                    aria-label="Excluir tabela"
-                    @click.stop="handleRemoveTable(table)"
-                  >
-                    <Trash2 :size="13" />
-                  </button>
-                </template>
-              </v-tooltip>
+                <Trash2 :size="13" />
+              </button>
             </div>
           </div>
 
@@ -1028,27 +1101,18 @@ watch(
                     @mouseenter="!columnDrag?.isDragging && setHoveredColumn({ tableName: table.name, columnName: col.name, isPk: !!col.isPk, isFk: !!col.isFk, refTable: col.refTable, isHovering: true })"
                     @mouseleave="!columnDrag?.isDragging && activeColKey !== getColKey(table, colIndex) ? setHoveredColumn(null) : null"
                   >
-                    <v-tooltip
+                    <button
                       v-if="table.columns.length > 1"
-                      text="Arrastar para reordenar"
-                      location="top"
-                      :theme="isModelingDark ? 'dark' : 'light'"
-                      :disabled="!!columnDrag?.isDragging"
+                      v-ripple
+                      type="button"
+                      class="column-drag-handle"
+                      data-tooltip="Arrastar para reordenar"
+                      aria-label="Arrastar para reordenar coluna"
+                      @pointerdown.stop="hideSharedTooltip(); startColumnDrag(table, colIndex, $event)"
+                      @click.stop
                     >
-                      <template #activator="{ props: tipProps }">
-                        <button
-                          v-bind="tipProps"
-                          v-ripple
-                          type="button"
-                          class="column-drag-handle"
-                          aria-label="Arrastar para reordenar coluna"
-                          @pointerdown.stop="startColumnDrag(table, colIndex, $event)"
-                          @click.stop
-                        >
-                          <GripVertical :size="12" />
-                        </button>
-                      </template>
-                    </v-tooltip>
+                      <GripVertical :size="12" />
+                    </button>
                     <div class="column-name-cell">
                       <span
                         class="column-name-input-sizer"
@@ -1077,100 +1141,70 @@ watch(
                     </div>
 
                     <div class="column-type-cell">
-                      <ColumnTypeAutocomplete
-                        :model-value="getColTypeValue(table, col, colIndex)"
-                        :dialect="diagramStore.sqlDialect"
-                        :theme="isModelingDark ? 'dark' : 'light'"
-                        @select="handleColumnTypeSelect(table, col, colIndex, $event)"
+                      <span
+                        class="column-type-input-sizer"
+                        :class="{
+                          'is-pk': col.isPk || col.isFk,
+                          'is-fk': !col.isPk && col.isFk
+                        }"
+                        :data-value="getColTypeValue(table, col, colIndex)"
+                        @click.stop
+                        @pointerdown.stop
+                        @mousedown.stop
                       >
-                        <template #default="{ menuProps, open, close, onKeydown }">
-                          <span
-                            v-bind="menuProps"
-                            class="column-type-input-sizer"
-                            :class="{
-                              'is-pk': col.isPk || col.isFk,
-                              'is-fk': !col.isPk && col.isFk
-                            }"
-                            :data-value="getColTypeValue(table, col, colIndex)"
-                            @click.stop
-                            @pointerdown.stop
-                            @mousedown.stop
-                          >
-                            <input
-                              :value="getColTypeValue(table, col, colIndex)"
-                              type="text"
-                              class="column-type-input"
-                              :class="{ 'is-col-error': isColTypeInError(table, col) }"
-                              @click="open()"
-                              @focus="handleColumnFocus(table, col, colIndex); open()"
-                              @input="handleColumnTypeInput(table, col, colIndex, $event); open()"
-                              @blur="handleColumnBlur(table, col, colIndex); close()"
-                              @keydown="onKeydown"
-                              aria-label="Tipo da coluna"
-                            />
-                          </span>
-                        </template>
-                      </ColumnTypeAutocomplete>
+                        <input
+                          :value="getColTypeValue(table, col, colIndex)"
+                          type="text"
+                          class="column-type-input"
+                          :class="{ 'is-col-error': isColTypeInError(table, col) }"
+                          @click="openSharedTypeAutocomplete(table, col, colIndex, $event)"
+                          @focus="handleColumnFocus(table, col, colIndex); openSharedTypeAutocomplete(table, col, colIndex, $event)"
+                          @input="handleColumnTypeInput(table, col, colIndex, $event); openSharedTypeAutocomplete(table, col, colIndex, $event)"
+                          @blur="handleColumnBlur(table, col, colIndex); closeSharedTypeAutocomplete()"
+                          @keydown="handleSharedTypeKeydown"
+                          aria-label="Tipo da coluna"
+                        />
+                      </span>
                     </div>
 
                     <div class="column-flags-cell">
-                      <v-tooltip text="Primary Key" location="top" :theme="isModelingDark ? 'dark' : 'light'">
-                        <template #activator="{ props: tipProps }">
-                          <button
-                            v-bind="tipProps"
-                            v-ripple
-                            type="button"
-                            class="flag-toggle-btn is-pk-btn"
-                            :class="{ 'is-active': col.isPk }"
-                            @click.stop="toggleColumnConstraint(getTableNameValue(table) || table.name, getColNameValue(table, col, colIndex), 'PRIMARY KEY', !col.isPk)"
-                          >PK</button>
-                        </template>
-                      </v-tooltip>
+                      <button
+                        v-ripple
+                        type="button"
+                        class="flag-toggle-btn is-pk-btn"
+                        :class="{ 'is-active': col.isPk }"
+                        data-tooltip="Primary Key"
+                        @click.stop="toggleColumnConstraint(getTableNameValue(table) || table.name, getColNameValue(table, col, colIndex), 'PRIMARY KEY', !col.isPk)"
+                      >PK</button>
 
-                      <v-tooltip text="Unique" location="top" :theme="isModelingDark ? 'dark' : 'light'">
-                        <template #activator="{ props: tipProps }">
-                          <button
-                            v-bind="tipProps"
-                            v-ripple
-                            type="button"
-                            class="flag-toggle-btn is-uq-btn"
-                            :class="{ 'is-active': col.unique }"
-                            @click.stop="toggleColumnConstraint(getTableNameValue(table) || table.name, getColNameValue(table, col, colIndex), 'UNIQUE', !col.unique)"
-                          >UQ</button>
-                        </template>
-                      </v-tooltip>
+                      <button
+                        v-ripple
+                        type="button"
+                        class="flag-toggle-btn is-uq-btn"
+                        :class="{ 'is-active': col.unique }"
+                        data-tooltip="Unique"
+                        @click.stop="toggleColumnConstraint(getTableNameValue(table) || table.name, getColNameValue(table, col, colIndex), 'UNIQUE', !col.unique)"
+                      >UQ</button>
 
-                      <v-tooltip text="Not Null" location="top" :theme="isModelingDark ? 'dark' : 'light'">
-                        <template #activator="{ props: tipProps }">
-                          <button
-                            v-bind="tipProps"
-                            v-ripple
-                            type="button"
-                            class="flag-toggle-btn is-nn-btn"
-                            :class="{ 'is-active': !col.nullable }"
-                            @click.stop="toggleColumnConstraint(getTableNameValue(table) || table.name, getColNameValue(table, col, colIndex), 'NOT NULL', col.nullable)"
-                          >NN</button>
-                        </template>
-                      </v-tooltip>
+                      <button
+                        v-ripple
+                        type="button"
+                        class="flag-toggle-btn is-nn-btn"
+                        :class="{ 'is-active': !col.nullable }"
+                        data-tooltip="Not Null"
+                        @click.stop="toggleColumnConstraint(getTableNameValue(table) || table.name, getColNameValue(table, col, colIndex), 'NOT NULL', col.nullable)"
+                      >NN</button>
                     </div>
 
-                    <v-tooltip
-                      text="Excluir coluna"
-                      location="top"
-                      :theme="isModelingDark ? 'dark' : 'light'"
+                    <button
+                      type="button"
+                      class="delete-column-btn"
+                      data-tooltip="Excluir coluna"
+                      aria-label="Excluir coluna"
+                      @click.stop="handleRemoveColumn(table, col, colIndex)"
                     >
-                      <template #activator="{ props: tooltipProps }">
-                        <button
-                          v-bind="tooltipProps"
-                          type="button"
-                          class="delete-column-btn"
-                          aria-label="Excluir coluna"
-                          @click.stop="handleRemoveColumn(table, col, colIndex)"
-                        >
-                          <X :size="13" />
-                        </button>
-                      </template>
-                    </v-tooltip>
+                      <X :size="13" />
+                    </button>
                   </div>
                 </div>
 
@@ -1190,6 +1224,25 @@ watch(
           </v-expand-transition>
         </div>
       </div>
+      <!-- Tooltip e Autocomplete compartilhados (1 única instância para todo o painel) -->
+      <v-tooltip
+        v-if="sharedTooltip.target"
+        :key="sharedTooltip.key"
+        :model-value="sharedTooltip.open"
+        :activator="sharedTooltip.target"
+        :text="sharedTooltip.text"
+        location="top"
+        :theme="isModelingDark ? 'dark' : 'light'"
+        :open-on-hover="false"
+      />
+      <ColumnTypeAutocomplete
+        ref="sharedTypeAutocompleteRef"
+        :model-value="activeTypeAutocompleteValue"
+        :dialect="diagramStore.sqlDialect"
+        :theme="isModelingDark ? 'dark' : 'light'"
+        :activator="activeTypeAutocomplete?.activator ?? null"
+        @select="handleSharedTypeSelect"
+      />
     </div>
 
     <AiChatPanel v-if="isAiChatOpen" @close="isAiChatOpen = false" />
@@ -1612,6 +1665,8 @@ watch(
   transition: box-shadow 0.2s ease, opacity 0.18s ease, transform 0.18s cubic-bezier(0.2, 0, 0, 1), max-height 0.18s cubic-bezier(0.2, 0, 0, 1), margin 0.18s ease;
   overflow: hidden;
   contain: paint;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 42px;
 }
 
 .table-accordion-card.is-removing {
@@ -1861,13 +1916,14 @@ watch(
   border-radius: 0;
   font-size: 12px;
   gap: 6px;
-  transition: background-color 0.15s ease, color 0.15s ease, opacity 0.12s ease, transform 0.12s cubic-bezier(0.2, 0, 0, 1);
+  transition: background-color 0.15s ease, color 0.15s ease;
   cursor: default;
 }
 
 .column-row.is-removing {
   opacity: 0;
   transform: translateX(-8px);
+  transition: opacity 0.12s ease, transform 0.12s cubic-bezier(0.2, 0, 0, 1);
   pointer-events: none;
 }
 

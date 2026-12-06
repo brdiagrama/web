@@ -7,6 +7,7 @@ interface Props {
   modelValue: string;
   dialect: SqlDialect;
   theme?: 'light' | 'dark';
+  activator?: HTMLElement | null;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -45,7 +46,7 @@ const menuProps = {
 };
 
 const updatePosition = () => {
-  const el = activatorEl.value;
+  const el = props.activator || activatorEl.value;
   if (!el) return;
 
   const rect = el.getBoundingClientRect();
@@ -216,6 +217,12 @@ const handleKeydown = (event: KeyboardEvent) => {
     scrollHighlightedIntoView();
   }
 };
+
+defineExpose({
+  open: openMenu,
+  close: closeMenu,
+  onKeydown: handleKeydown,
+});
 </script>
 
 <template>
