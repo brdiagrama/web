@@ -55,6 +55,7 @@
             :x="positions[table.name]?.x ?? 0"
             :y="positions[table.name]?.y ?? 0"
             :is-selected="selectedTableNames.has(table.name)"
+            :is-dragging="isDraggingTables && selectedTableNames.has(table.name)"
             :is-pan-mode="diagramStore.isPanMode"
             :header-height="headerHeight"
             :row-height="rowHeight"
@@ -960,6 +961,8 @@ const handleSelectionArea = (area, commitFront = true) => {
   diagramStore.setSelectedTables(selected, commitFront);
 };
 
+const isDraggingTables = ref(false);
+
 const startDrag = (event, tableName) => {
   if (diagramStore.isPanMode) return;
   if (event.button !== 0 && event.button !== undefined) return;
@@ -985,10 +988,16 @@ const startDrag = (event, tableName) => {
   let dragRafId = null;
   let latestClientX = event.clientX;
   let latestClientY = event.clientY;
+  const startClientX = event.clientX;
+  const startClientY = event.clientY;
 
   const onPointerMove = (e) => {
     latestClientX = e.clientX;
     latestClientY = e.clientY;
+
+    if (!isDraggingTables.value && Math.hypot(e.clientX - startClientX, e.clientY - startClientY) >= 3) {
+      isDraggingTables.value = true;
+    }
 
     if (dragRafId) return;
 
@@ -1015,6 +1024,7 @@ const startDrag = (event, tableName) => {
 
   const onPointerUp = (e) => {
     if (e.button === 0 || e.button === undefined) {
+      isDraggingTables.value = false;
       if (dragRafId) {
         cancelAnimationFrame(dragRafId);
         dragRafId = null;

@@ -12,6 +12,7 @@ const props = withDefaults(
     x: number;
     y: number;
     isSelected: boolean;
+    isDragging?: boolean;
     isPanMode: boolean;
     headerHeight: number;
     rowHeight: number;
@@ -27,6 +28,7 @@ const props = withDefaults(
   {
     detailLevel: 'full',
     isConnecting: false,
+    isDragging: false,
   }
 );
 
@@ -329,10 +331,11 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
 <template>
   <g :transform="`translate(${x}, ${y})`" class="table-group" :class="{
     selected: isSelected,
+    'is-dragging': isDragging,
     'is-entering': isEntering,
     'is-error': !!errorMessage,
     'is-simplified': detailLevel === 'simplified'
-  }" :style="{ cursor: isPanMode ? 'grab' : 'move' }" @pointerdown="handleDragStart">
+  }" :style="{ cursor: isPanMode ? 'grab' : (isDragging ? 'grabbing' : 'move') }" @pointerdown="handleDragStart">
     <title v-if="errorMessage">{{ errorMessage }}</title>
     <rect :width="tableWidth" :height="tableHeight" class="table-bg" :class="{ selected: isSelected }" rx="6" />
 
@@ -535,6 +538,11 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
 .table-bg.selected,
 .table-group.selected:hover .table-bg {
   filter: drop-shadow(0 0 2px var(--diagram-table-shadow-selected, rgba(59, 130, 246, 0.3))) drop-shadow(0 0 4px var(--diagram-table-shadow-selected, rgba(59, 130, 246, 0.35)));
+}
+
+.table-group.is-dragging .table-bg,
+.table-group.is-dragging:hover .table-bg {
+  filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.24)) drop-shadow(0 4px 8px rgba(0, 0, 0, 0.14));
 }
 
 .table-group.selected .table-rect,
