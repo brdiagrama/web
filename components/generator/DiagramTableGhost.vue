@@ -61,21 +61,21 @@ const pkTypeLabel = computed(() => {
         nova_tabela
       </text>
 
-      <g transform="translate(15, 43)" class="pk-icon">
-        <Key :size="18" stroke-width="2" style="display: block;" />
+      <g transform="translate(8, 44.5)" class="pk-icon">
+        <Key :size="15" stroke-width="2" style="display: block;" />
       </g>
-      <text :x="39" :y="55" class="col-text" font-weight="600">id</text>
+      <text :x="28" :y="55" class="col-text" font-weight="600">id</text>
       <text :x="width - 18" :y="55" text-anchor="end" class="col-type pk-type" font-weight="600">{{ pkTypeLabel }}</text>
 
-      <text :x="14" :y="87" class="col-text" font-weight="500">nome</text>
+      <text :x="28" :y="87" class="col-text" font-weight="500">nome</text>
       <text :x="width - 18" :y="87" text-anchor="end" class="col-type" font-weight="400">VARCHAR(100)</text>
     </template>
 
     <template v-else>
       <rect :x="15" :y="12" width="90" height="11" rx="3" class="ghost-skeleton-title" />
-      <circle :cx="18" :cy="51" r="3.5" class="ghost-skeleton-pk" />
+      <circle :cx="15.5" :cy="51" r="3.5" class="ghost-skeleton-pk" />
       <rect :x="28" :y="49" width="64" height="3.5" rx="1.75" class="ghost-skeleton-pk" />
-      <rect :x="18" :y="81" width="84" height="3.5" rx="1.75" class="ghost-skeleton-line" />
+      <rect :x="28" :y="81" width="84" height="3.5" rx="1.75" class="ghost-skeleton-line" />
     </template>
 
     <g :transform="`translate(${width / 2}, ${height + 18})`" class="ghost-hint-badge">

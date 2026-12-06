@@ -289,6 +289,148 @@ const columnDrag = ref<{
 const isCommittingReorder = ref(false);
 let settleTimer: ReturnType<typeof setTimeout> | null = null;
 
+const removingTableKeys = ref<Set<string>>(new Set());
+const removingColKeys = ref<Set<string>>(new Set());
+const enteringColKey = ref<string | null>(null);
+let enteringColTimer: ReturnType<typeof setTimeout> | null = null;
+
+let pendingTableRemoval: { timer: ReturnType<typeof setTimeout>; commit: () => void } | null = null;
+let pendingColRemoval: { timer: ReturnType<typeof setTimeout>; commit: () => void } | null = null;
+const containerHeightTimers = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
+
+const animateColumnsContainerHeight = (tableName: string, mutate: () => void) => {
+  const cardEl = scrollContainerRef.value?.querySelector(
+    `[data-table-name="${CSS.escape(tableName)}"]`
+  ) as HTMLElement | null;
+  const listEl = cardEl?.querySelector(".columns-table-view") as HTMLElement | null;
+
+  if (!listEl) {
+    mutate();
+    return;
+  }
+
+  const prevTimer = containerHeightTimers.get(listEl);
+  if (prevTimer) {
+    clearTimeout(prevTimer);
+    containerHeightTimers.delete(listEl);
+  }
+
+  const prevHeight = listEl.getBoundingClientRect().height;
+  mutate();
+
+  nextTick(() => {
+    listEl.style.transition = "none";
+    listEl.style.height = "auto";
+    const nextHeight = listEl.scrollHeight;
+
+    if (Math.abs(nextHeight - prevHeight) < 1) {
+      listEl.style.height = "";
+      listEl.style.transition = "";
+      listEl.style.overflow = "";
+      return;
+    }
+
+    listEl.style.overflow = "hidden";
+    listEl.style.height = `${prevHeight}px`;
+    // Força reflow para a transição partir da altura anterior
+    void listEl.offsetHeight;
+
+    listEl.style.transition = "height 0.18s cubic-bezier(0.2, 0, 0, 1)";
+    listEl.style.height = `${nextHeight}px`;
+
+    const timer = setTimeout(() => {
+      listEl.style.height = "";
+      listEl.style.transition = "";
+      listEl.style.overflow = "";
+      containerHeightTimers.delete(listEl);
+    }, 185);
+    containerHeightTimers.set(listEl, timer);
+  });
+};
+
+const flushPendingTableRemoval = () => {
+  if (!pendingTableRemoval) return;
+  const { timer, commit } = pendingTableRemoval;
+  pendingTableRemoval = null;
+  clearTimeout(timer);
+  commit();
+};
+
+const flushPendingColRemoval = () => {
+  if (!pendingColRemoval) return;
+  const { timer, commit } = pendingColRemoval;
+  pendingColRemoval = null;
+  clearTimeout(timer);
+  commit();
+};
+
+const handleRemoveTable = (table: Table) => {
+  const key = getTableKey(table);
+  if (removingTableKeys.value.has(key)) return;
+  flushPendingTableRemoval();
+
+  removingTableKeys.value = new Set([key]);
+  const tableName = table.name;
+  const commit = () => {
+    isInternalClick.value = true;
+    removeTable(tableName);
+    removingTableKeys.value = new Set();
+  };
+
+  const timer = setTimeout(() => {
+    pendingTableRemoval = null;
+    commit();
+  }, 180);
+  pendingTableRemoval = { timer, commit };
+};
+
+const handleRemoveColumn = (table: Table, col: Column, colIndex: number) => {
+  const key = getColKey(table, colIndex);
+  if (removingColKeys.value.has(key)) return;
+  flushPendingColRemoval();
+
+  // Após flush, o índice da coluna pode ter deslocado caso outra da mesma tabela tenha acabado de ser removida
+  const currentIdx = table.columns.indexOf(col);
+  const resolvedIdx = currentIdx !== -1 ? currentIdx : colIndex;
+  const resolvedKey = getColKey(table, resolvedIdx);
+
+  removingColKeys.value = new Set([resolvedKey]);
+  setHoveredColumn(null);
+
+  const tableName = table.name;
+  const colName = col.name;
+  const commit = () => {
+    isCommittingReorder.value = true;
+    animateColumnsContainerHeight(tableName, () => {
+      removeColumn(tableName, colName, resolvedIdx);
+      removingColKeys.value = new Set();
+    });
+    requestAnimationFrame(() => {
+      isCommittingReorder.value = false;
+    });
+  };
+
+  const timer = setTimeout(() => {
+    pendingColRemoval = null;
+    commit();
+  }, 120);
+  pendingColRemoval = { timer, commit };
+};
+
+const handleAddColumn = (table: Table) => {
+  const nextIndex = table.columns.length;
+  enteringColKey.value = getColKey(table, nextIndex);
+  animateColumnsContainerHeight(table.name, () => {
+    addColumn(table.name);
+  });
+
+  if (enteringColTimer !== null) clearTimeout(enteringColTimer);
+  enteringColTimer = setTimeout(() => {
+    enteringColKey.value = null;
+    enteringColTimer = null;
+  }, 220);
+};
+
 const clearSettleTimer = () => {
   if (settleTimer !== null) {
     clearTimeout(settleTimer);
@@ -446,6 +588,11 @@ const getColumnRowStyle = (tableName: string, colIndex: number) => {
 
 onBeforeUnmount(() => {
   clearSettleTimer();
+  flushPendingTableRemoval();
+  flushPendingColRemoval();
+  containerHeightTimers.forEach((timer) => clearTimeout(timer));
+  containerHeightTimers.clear();
+  if (enteringColTimer !== null) clearTimeout(enteringColTimer);
   cleanupColumnDragListeners();
 });
 
@@ -591,10 +738,11 @@ watch(
       }
     }
 
-    // Rola até a tabela selecionada pelo canvas se estiver fora da vizinhança (mais de 3 de distância),
-    // ou sempre que for uma das últimas tabelas da lista
-    const latestSelected = selectedList[selectedList.length - 1];
-    if (props.tables[latestSelected]) {
+    // Rola até a tabela recém-selecionada pelo canvas apenas quando houve nova seleção externa
+    const prevSet = new Set(prevList);
+    const newlySelected = selectedList.filter((name) => !prevSet.has(name));
+    const latestSelected = newlySelected[newlySelected.length - 1];
+    if (latestSelected && props.tables[latestSelected]) {
       const names = tableList.value.map(t => t.name);
       const newIdx = names.indexOf(latestSelected);
       const isNearEnd = newIdx !== -1 && newIdx >= names.length - 2;
@@ -775,7 +923,8 @@ watch(
           :class="{ 
             'is-expanded': isTableExpanded(table.name),
             'is-selected': selectedTableNames.has(table.name),
-            'is-error': !!getCardErrorMessage(table.name)
+            'is-error': !!getCardErrorMessage(table.name),
+            'is-removing': removingTableKeys.has(getTableKey(table))
           }"
         >
           <!-- Cabeçalho do Card da Tabela -->
@@ -844,7 +993,7 @@ watch(
                     v-bind="tooltipProps"
                     class="delete-table-btn"
                     aria-label="Excluir tabela"
-                    @click.stop="removeTable(table.name)"
+                    @click.stop="handleRemoveTable(table)"
                   >
                     <Trash2 :size="13" />
                   </button>
@@ -871,7 +1020,9 @@ watch(
                       'is-active-hover': !columnDrag?.isDragging && ((hoveredColumn?.tableName === table.name && hoveredColumn?.columnName === col.name) || activeColKey === getColKey(table, colIndex)),
                       'is-dragging': isColumnRowDragging(getTableNameValue(table) || table.name, colIndex),
                       'is-settling': isColumnRowSettling(getTableNameValue(table) || table.name, colIndex),
-                      'is-drag-sibling': isColumnRowDragSibling(getTableNameValue(table) || table.name, colIndex)
+                      'is-drag-sibling': isColumnRowDragSibling(getTableNameValue(table) || table.name, colIndex),
+                      'is-removing': removingColKeys.has(getColKey(table, colIndex)),
+                      'is-entering': enteringColKey === getColKey(table, colIndex)
                     }"
                     :style="getColumnRowStyle(getTableNameValue(table) || table.name, colIndex)"
                     @mouseenter="!columnDrag?.isDragging && setHoveredColumn({ tableName: table.name, columnName: col.name, isPk: !!col.isPk, isFk: !!col.isFk, refTable: col.refTable, isHovering: true })"
@@ -1014,7 +1165,7 @@ watch(
                           type="button"
                           class="delete-column-btn"
                           aria-label="Excluir coluna"
-                          @click.stop="removeColumn(table.name, col.name, colIndex)"
+                          @click.stop="handleRemoveColumn(table, col, colIndex)"
                         >
                           <X :size="13" />
                         </button>
@@ -1025,9 +1176,11 @@ watch(
 
                 <!-- Linha de Adicionar Coluna -->
                 <button 
+                  v-ripple
+                  type="button"
                   class="add-column-row-btn"
                   aria-label="Adicionar coluna nesta tabela"
-                  @click.stop="addColumn(table.name)"
+                  @click.stop="handleAddColumn(table)"
                 >
                   <Plus :size="13" />
                   <span>Adicionar coluna</span>
@@ -1455,9 +1608,18 @@ watch(
 .table-accordion-card {
   border-radius: 10px;
   background-color: var(--panel-surface);
-  transition: box-shadow 0.2s ease;
+  max-height: 1200px;
+  transition: box-shadow 0.2s ease, opacity 0.18s ease, transform 0.18s cubic-bezier(0.2, 0, 0, 1), max-height 0.18s cubic-bezier(0.2, 0, 0, 1), margin 0.18s ease;
   overflow: hidden;
   contain: paint;
+}
+
+.table-accordion-card.is-removing {
+  opacity: 0;
+  transform: translateX(-8px);
+  max-height: 0;
+  margin-top: -6px;
+  pointer-events: none;
 }
 
 .table-accordion-card.is-error {
@@ -1699,8 +1861,29 @@ watch(
   border-radius: 0;
   font-size: 12px;
   gap: 6px;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, opacity 0.12s ease, transform 0.12s cubic-bezier(0.2, 0, 0, 1);
   cursor: default;
+}
+
+.column-row.is-removing {
+  opacity: 0;
+  transform: translateX(-8px);
+  pointer-events: none;
+}
+
+.column-row.is-entering {
+  animation: columnRowEnter 0.18s cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes columnRowEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .column-row.is-dragging {
@@ -2053,6 +2236,8 @@ watch(
 }
 
 .add-column-row-btn {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2066,7 +2251,7 @@ watch(
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease, transform 0.1s ease;
   box-sizing: border-box;
 }
 
@@ -2074,6 +2259,11 @@ watch(
   border-color: var(--clr-primary);
   color: var(--clr-primary);
   background-color: rgba(26, 186, 156, 0.06);
+}
+
+.add-column-row-btn:active {
+  transform: scale(0.985);
+  background-color: rgba(26, 186, 156, 0.12);
 }
 
 .focus-table-btn,

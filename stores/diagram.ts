@@ -577,9 +577,15 @@ export const useDiagramStore = defineStore('diagram', {
         targetName = `nova_coluna_${counter}`;
       }
 
-      const defaultType = columnType || (this.sqlDialect === 'PostgreSQL' ? 'VARCHAR(100)' : 'VARCHAR(100)');
+      const defaultType = columnType || 'VARCHAR(100)';
       const colDef = `${targetName} ${defaultType}`;
       const updatedSql = addColumnToTableInSql(this.sqlCode, tableName, colDef);
+      if (updatedSql === this.sqlCode) return false;
+
+      table.columns = [
+        ...table.columns,
+        { name: targetName, type: defaultType, nullable: true, isPk: false, isFk: false, unique: false },
+      ];
       this.setSql(updatedSql);
       return true;
     },
@@ -603,6 +609,13 @@ export const useDiagramStore = defineStore('diagram', {
         }
         this.draftColumnNames = nextDraftNames;
         this.draftColumnTypes = nextDraftTypes;
+      } else {
+        const removeIdx = targetColIndex !== undefined && targetColIndex >= 0 && targetColIndex < table.columns.length
+          ? targetColIndex
+          : table.columns.findIndex((c) => c.name.toLowerCase() === colName.toLowerCase());
+        if (removeIdx !== -1) {
+          table.columns = table.columns.filter((_, idx) => idx !== removeIdx);
+        }
       }
 
       const updatedSql = removeColumnFromTableInSql(this.sqlCode, tableName, colName, targetColIndex);
