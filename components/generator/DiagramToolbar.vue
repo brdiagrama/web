@@ -10,6 +10,17 @@
         >
             <Maximize2 :size="18" />
         </IconButton>
+
+        <IconButton
+            tooltip="Mover diagrama"
+            tooltip-location="top"
+            :theme="isCanvasDark ? 'dark' : 'light'"
+            :active="isPanMode"
+            aria-label="Ativar ou desativar movimentação do diagrama"
+            @click="emit('toggle-pan')"
+        >
+            <Hand :size="18" />
+        </IconButton>
         
         <!-- Botão de Selecionar Várias Tabelas (Área de Seleção) -->
         <IconButton
@@ -90,17 +101,19 @@
 
 <script setup>
 import { computed } from 'vue';
-import { Maximize2, BoxSelect, Grid, LayoutGrid, Minus, Plus, Sun, Moon } from 'lucide-vue-next';
+import { Maximize2, Hand, BoxSelect, Grid, LayoutGrid, Minus, Plus, Sun, Moon } from 'lucide-vue-next';
 import { useDiagramStore } from '@/stores/diagram';
 import { useGeneratorTheme } from '@/composables/useGeneratorTheme';
 import IconButton from '@/components/shared/IconButton.vue';
 
-const props = defineProps({
-    diagramRef: {
-        type: Object,
-        required: true,
-    }
+defineProps({
+    isPanMode: {
+        type: Boolean,
+        default: false,
+    },
 });
+
+const emit = defineEmits(['toggle-pan']);
 
 const store = useDiagramStore();
 const { isCanvasDark, toggleCanvasTheme } = useGeneratorTheme();

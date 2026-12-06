@@ -346,6 +346,17 @@ const handleMouseDown = (e) => {
       window.addEventListener('pointercancel', onPointerUpGlobal);
       window._brdiagrama_hasPointerListeners = true;
     }
+    if (activePointers.size === 2) {
+      selectionPending = false;
+      if (selectionPendingTimeout) {
+        clearTimeout(selectionPendingTimeout);
+        selectionPendingTimeout = null;
+        selectionPendingStart = null;
+      }
+      isLeftMousePanning.value = false;
+      disablePan();
+      startGestureInit();
+    }
   }
   const targetClasses = e.target.classList;
   const isBackground = targetClasses.contains('diagram-background-rect') ||
@@ -362,7 +373,7 @@ const handleMouseDown = (e) => {
     enablePan();
   }
   else if (e.button === 0) {
-    if (!isBackground) {
+    if (!isBackground && !store.isPanMode) {
       return;
     }
 
@@ -371,7 +382,7 @@ const handleMouseDown = (e) => {
     }
 
     // Se o modo de seleção de área NÃO estiver ativo (e sem Shift), o comportamento padrão ao arrastar o fundo é mover o Canvas (PAN)
-    const isBoxSelectRequested = store.isSelectMode || e.shiftKey;
+    const isBoxSelectRequested = !store.isPanMode && (store.isSelectMode || e.shiftKey);
 
     if (!isBoxSelectRequested) {
       isLeftMousePanning.value = true;
