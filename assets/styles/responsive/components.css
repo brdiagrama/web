@@ -58,6 +58,16 @@
   }
 }
 
+@media (max-width: 374px) {
+  .app .main-content .diagram-toolbar {
+    width: min(190px, calc(100% - 16px));
+    flex-wrap: wrap;
+    justify-content: center;
+    overflow: visible;
+    row-gap: 2px;
+  }
+}
+
 @media (min-width: 1440px) {
   .app .panel-shell.is-editor {
     max-width: min(38vw, 760px);
