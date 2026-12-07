@@ -67,8 +67,10 @@
             :draft-column-types="draftColumnTypes"
             :detail-level="detailLevel"
             :is-connecting="Boolean(connectionDraft)"
+            :read-only="hasDdlModifications"
             @start-drag="startDrag"
             @select-table="(tableName) => diagramStore.selectTable(tableName, false)"
+            @blocked-edit="notifyDdlLocked"
             @rename="handleTableRename"
             @rename-column="handleColumnRename"
             @change-column-type="handleColumnTypeChange"
@@ -272,18 +274,22 @@ const {
   tables, relationships, positions, edgeOffsets, 
   selectedTableNames, hoveredColumn, tableOrder,
   commitStampPlacement, draftTableNames, draftColumnNames, draftColumnTypes, tableErrors,
-  renameTable, renameColumn, changeColumnType, updateRelationshipCardinality, addRelationship, removeRelationship
+  renameTable, renameColumn, changeColumnType, updateRelationshipCardinality, addRelationship, removeRelationship,
+  hasDdlModifications
 } = useDiagram();
 
 const handleTableRename = (previousName, newName, originalName) => {
+  if (hasDdlModifications.value) return;
   renameTable(previousName, newName, originalName);
 };
 
 const handleColumnRename = (tableName, oldColName, newColName, originalColName, targetColIndex) => {
+  if (hasDdlModifications.value) return;
   renameColumn(tableName, oldColName, newColName, originalColName, targetColIndex);
 };
 
 const handleColumnTypeChange = (tableName, colName, oldType, newType) => {
+  if (hasDdlModifications.value) return;
   changeColumnType(tableName, colName, oldType, newType);
 };
 
@@ -357,7 +363,15 @@ const isRelationshipSelected = (rel) => {
   );
 };
 
+const notifyDdlLocked = () => {
+  toastError("Converta o SQL para CREATE TABLE no painel de modelagem para editar.");
+};
+
 const handleSelectRelationship = ({ relationship, position }) => {
+  if (hasDdlModifications.value) {
+    notifyDdlLocked();
+    return;
+  }
   editedRelationshipKey.value = {
     fromTable: relationship.fromTable,
     fromCol: relationship.fromCol,
@@ -366,6 +380,12 @@ const handleSelectRelationship = ({ relationship, position }) => {
   };
   editedRelationshipPosition.value = position;
 };
+
+watch(hasDdlModifications, (locked) => {
+  if (locked) {
+    closeRelationshipEditor();
+  }
+});
 
 const closeRelationshipEditor = () => {
   editedRelationshipKey.value = null;
@@ -523,6 +543,10 @@ const onConnectKeydown = (e) => {
 };
 
 const handleStartConnect = ({ tableName, columnName, isPk, side, x, y, event }) => {
+  if (hasDdlModifications.value) {
+    notifyDdlLocked();
+    return;
+  }
   closeRelationshipEditor();
   connectionDraft.value = {
     fromTable: tableName,
@@ -710,6 +734,11 @@ const handleKeyDown = (e) => {
 
   const selected = Array.from(selectedTableNames.value);
   if (selected.length === 0) return;
+
+  if (hasDdlModifications.value) {
+    notifyDdlLocked();
+    return;
+  }
 
   e.preventDefault();
   diagramStore.removeTables(selected);

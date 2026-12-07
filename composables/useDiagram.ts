@@ -1,6 +1,7 @@
 import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useDiagramStore } from '@/stores/diagram';
+import { consolidateSchemaToSql } from '@/domain/sql/ddlApplier';
 
 export const DEFAULT_SQL = `CREATE TABLE clientes (
   id INT PRIMARY KEY,
@@ -51,6 +52,15 @@ export function useDiagram(piniaInstance?: any) {
 
   const tables = computed(() => store.tables);
   const relationships = computed(() => store.relationships);
+  const hasDdlModifications = computed(() => Boolean(store.schema?.hasDdlModifications));
+
+  const consolidateSql = () => {
+    if (!store.schema?.hasDdlModifications) return;
+    const consolidated = consolidateSchemaToSql(store.schema);
+    if (consolidated) {
+      store.setSql(consolidated);
+    }
+  };
 
   const parseSql = (sql: string) => {
     return store.setSql(sql);
@@ -109,6 +119,8 @@ export function useDiagram(piniaInstance?: any) {
     sqlCode,
     tables,
     relationships,
+    hasDdlModifications,
+    consolidateSql,
     positions,
     edgeOffsets,
     tableOrder,

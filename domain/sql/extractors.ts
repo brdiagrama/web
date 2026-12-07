@@ -91,7 +91,7 @@ export function extractColumnFromDefinition(def: any): Column {
     return column;
 }
 
-function applyTableConstraint(def: any, tableData: Table): void {
+export function applyTableConstraint(def: any, tableData: Table): void {
     const type = def.constraint_type ? def.constraint_type.toLowerCase() : '';
     
     switch (type) {

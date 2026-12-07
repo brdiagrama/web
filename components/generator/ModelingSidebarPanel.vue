@@ -44,6 +44,8 @@ const {
   removeColumn,
   reorderColumn,
   removeTable,
+  hasDdlModifications,
+  consolidateSql,
   draftTableNames, 
   draftColumnNames,
   draftColumnTypes,
@@ -251,12 +253,40 @@ const sharedTooltip = ref<{ open: boolean; text: string; target: HTMLElement | n
   key: 0,
 });
 
+const DDL_LOCKED_TOOLTIP = "Converta o SQL para CREATE TABLE para editar";
+const DDL_LOCKED_SELECTOR =
+  ".table-name-input, .column-name-input, .column-type-input, .column-drag-handle, .flag-toggle-btn, .delete-table-btn, .delete-column-btn, .add-column-row-btn";
+
+const blockDdlLockedInteraction = (event: Event) => {
+  if (!hasDdlModifications.value) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest(DDL_LOCKED_SELECTOR)) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+};
+
 const handlePanelTooltipOver = (event: MouseEvent) => {
   if (columnDrag.value?.isDragging) {
     sharedTooltip.value.open = false;
     return;
   }
-  const el = (event.target as HTMLElement | null)?.closest("[data-tooltip]") as HTMLElement | null;
+  const rawTarget = event.target as HTMLElement | null;
+  if (hasDdlModifications.value) {
+    const lockedEl = rawTarget?.closest(DDL_LOCKED_SELECTOR) as HTMLElement | null;
+    if (lockedEl) {
+      if (sharedTooltip.value.target === lockedEl && sharedTooltip.value.open) return;
+      const isSameTarget = sharedTooltip.value.target === lockedEl;
+      sharedTooltip.value = {
+        open: true,
+        text: DDL_LOCKED_TOOLTIP,
+        target: lockedEl,
+        key: isSameTarget ? sharedTooltip.value.key : sharedTooltip.value.key + 1,
+      };
+      return;
+    }
+  }
+  const el = rawTarget?.closest("[data-tooltip]") as HTMLElement | null;
   if (!el) return;
   const text = el.getAttribute("data-tooltip");
   if (!text) return;
@@ -1043,30 +1073,47 @@ watch(
       </v-text-field>
 
       <v-tooltip
-        text="Nova Tabela (T) Clique para carimbar no canvas"
-        aria-label="Nova Tabela (T) Clique para carimbar no canvas"
+        :text="hasDdlModifications ? DDL_LOCKED_TOOLTIP : 'Nova Tabela (T) Clique para carimbar no canvas'"
+        :aria-label="hasDdlModifications ? DDL_LOCKED_TOOLTIP : 'Nova Tabela (T) Clique para carimbar no canvas'"
         location="bottom"
         :theme="isModelingDark ? 'dark' : 'light'"
       >
         <template #activator="{ props: tooltipProps }">
-          <v-btn 
-            v-bind="tooltipProps"
-            class="create-table-btn"
-            :class="{ 'is-stamp-active': isStampActive }"
-            variant="flat"
-            size="small"
-            rounded="lg"
-            @click="toggleStampMode"
-            aria-label="Nova Tabela (Atalho T)"
-          >
-            <template #prepend>
-              <Plus :size="15" />
-            </template>
-            Nova Tabela
-            <span class="shortcut-tag" aria-hidden="true">T</span>
-          </v-btn>
+          <span v-bind="tooltipProps" class="create-table-btn-wrap">
+            <v-btn 
+              class="create-table-btn"
+              :class="{ 'is-stamp-active': isStampActive }"
+              :disabled="hasDdlModifications"
+              variant="flat"
+              size="small"
+              rounded="lg"
+              @click="toggleStampMode"
+              aria-label="Nova Tabela (Atalho T)"
+            >
+              <template #prepend>
+                <Plus :size="15" />
+              </template>
+              Nova Tabela
+              <span class="shortcut-tag" aria-hidden="true">T</span>
+            </v-btn>
+          </span>
         </template>
       </v-tooltip>
+    </div>
+
+    <!-- Aviso quando o SQL contém ALTER/DROP TABLE -->
+    <div v-if="hasDdlModifications" class="ddl-consolidate-banner">
+      <span class="ddl-consolidate-text">
+        Edição bloqueada por comandos ALTER ou DROP no SQL. Converta para CREATE TABLE para editar aqui.
+      </span>
+      <button
+        v-ripple
+        type="button"
+        class="ddl-consolidate-btn"
+        @click="consolidateSql"
+      >
+        Converter SQL
+      </button>
     </div>
 
     <!-- Lista de Tabelas em Acordeão Limpo (Frameless) -->
@@ -1096,7 +1143,14 @@ watch(
         </button>
       </div>
 
-      <div v-else class="table-items-container">
+      <div
+        v-else
+        class="table-items-container"
+        :class="{ 'is-ddl-locked': hasDdlModifications }"
+        @click.capture="blockDdlLockedInteraction"
+        @pointerdown.capture="blockDdlLockedInteraction"
+        @focusin.capture="blockDdlLockedInteraction"
+      >
         <div 
           v-for="(table, index) in tableList" 
           :key="table.id || index"
@@ -2442,6 +2496,64 @@ watch(
 
 .panel-dark .delete-column-btn:hover {
   background-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+.ddl-consolidate-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  background-color: rgba(37, 83, 153, 0.06);
+  border-bottom: 1px solid var(--panel-border);
+  font-size: 11px;
+  color: var(--panel-text);
+}
+
+.panel-dark .ddl-consolidate-banner {
+  background-color: rgba(79, 172, 254, 0.08);
+}
+
+.ddl-consolidate-text {
+  line-height: 1.35;
+  color: var(--panel-text-muted);
+}
+
+.ddl-consolidate-btn {
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background-color: #255399;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.ddl-consolidate-btn:hover {
+  background-color: #1e447f;
+}
+
+.ddl-consolidate-btn:active {
+  transform: scale(0.96);
+}
+
+/* Bloqueia ações de edição na modelagem enquanto houver ALTER/DROP no SQL, mantendo hover para tooltip */
+.table-items-container.is-ddl-locked .table-name-input,
+.table-items-container.is-ddl-locked .column-name-input,
+.table-items-container.is-ddl-locked .column-type-input,
+.table-items-container.is-ddl-locked .column-drag-handle,
+.table-items-container.is-ddl-locked .flag-toggle-btn,
+.table-items-container.is-ddl-locked .delete-table-btn,
+.table-items-container.is-ddl-locked .delete-column-btn,
+.table-items-container.is-ddl-locked .add-column-row-btn {
+  cursor: not-allowed !important;
+  opacity: 0.45;
 }
 </style>
 

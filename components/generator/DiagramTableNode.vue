@@ -24,17 +24,20 @@ const props = withDefaults(
     draftColumnTypes?: Record<string, string>;
     detailLevel?: 'full' | 'simplified';
     isConnecting?: boolean;
+    readOnly?: boolean;
   }>(),
   {
     detailLevel: 'full',
     isConnecting: false,
     isDragging: false,
+    readOnly: false,
   }
 );
 
 const emit = defineEmits<{
   (e: 'startDrag', event: PointerEvent | MouseEvent, tableName: string): void;
   (e: 'selectTable', tableName: string): void;
+  (e: 'blockedEdit'): void;
   (e: 'rename', previousName: string, newName: string, originalName: string): void;
   (e: 'renameColumn', tableName: string, oldColName: string, newColName: string, originalColName?: string, targetColIndex?: number): void;
   (e: 'changeColumnType', tableName: string, colName: string, oldType: string, newType: string): void;
@@ -179,7 +182,14 @@ const isColTypeInError = (col: Column) => {
   return !!(props.errorMessage && props.draftColumnTypes && draftKey in props.draftColumnTypes);
 };
 
+const handleReadOnlyInputPointerDown = (event: Event) => {
+  if (!props.readOnly) return;
+  event.preventDefault();
+  emit('blockedEdit');
+};
+
 const handleTitleFocus = () => {
+  if (props.readOnly) return;
   isEditing.value = true;
   emit('selectTable', props.table.name);
 };
@@ -347,7 +357,8 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
       <div class="table-title-wrapper" xmlns="http://www.w3.org/1999/xhtml">
         <span class="table-title-input-sizer" :data-value="localInput">
           <input :value="localInput" type="text" class="table-title-input"
-            :class="{ 'is-title-error': isTableTitleInError }" @click.stop="collapseSelectionAtClick" @pointerdown.stop @mousedown.stop
+            :readonly="readOnly"
+            :class="{ 'is-title-error': isTableTitleInError }" @click.stop="collapseSelectionAtClick" @pointerdown.stop="handleReadOnlyInputPointerDown" @mousedown.stop="handleReadOnlyInputPointerDown"
             @focus="handleTitleFocus" @blur="handleTitleBlur" @input="handleTitleInput" @keydown.space.prevent.stop
             @keydown.enter.stop="(e) => (e.target as HTMLElement)?.blur()" aria-label="Nome da tabela no diagrama" />
         </span>
@@ -403,9 +414,10 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
               :style="{ transform: `translateX(${colNameLayout.x - 11}px)` }"
               :data-value="getColNameValue(col, colIndex)">
               <input :value="getColNameValue(col, colIndex)" type="text" class="col-name-input"
+                :readonly="readOnly"
                 :class="{ 'is-col-error': isColInError(col) }"
-                @click.stop="collapseSelectionAtClick" @pointerdown.stop @mousedown.stop
-                @focus="editingColIndex = colIndex; emit('selectTable', table.name)"
+                @click.stop="collapseSelectionAtClick" @pointerdown.stop="handleReadOnlyInputPointerDown" @mousedown.stop="handleReadOnlyInputPointerDown"
+                @focus="!readOnly && (editingColIndex = colIndex, emit('selectTable', table.name))"
                 @input="handleColumnNameInput(col, colIndex, $event)" @blur="handleColumnBlur(col, colIndex)"
                 @keydown.space.prevent.stop @keydown.enter.stop="(e) => (e.target as HTMLElement)?.blur()"
                 aria-label="Nome da coluna" />
@@ -424,9 +436,12 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
               }"
               :data-value="getColTypeValue(col, colIndex)" @click.stop @pointerdown.stop @mousedown.stop>
               <input :value="getColTypeValue(col, colIndex)" type="text" class="col-type-input"
+                :readonly="readOnly"
                 :class="{ 'pk-type': col.isPk, 'is-col-error': isColTypeInError(col) }"
-                @click="collapseSelectionAtClick($event); emitOpenTypeMenu(col, colIndex, $event)"
-                @focus="editingColIndex = colIndex; emit('selectTable', table.name); emit('columnHover', { tableName: table.name, columnName: col.name, isPk: col.isPk, isFk: col.isFk, refTable: col.refTable, isHovering: true }); emitOpenTypeMenu(col, colIndex, $event)"
+                @pointerdown.stop="handleReadOnlyInputPointerDown"
+                @mousedown.stop="handleReadOnlyInputPointerDown"
+                @click="!readOnly && (collapseSelectionAtClick($event), emitOpenTypeMenu(col, colIndex, $event))"
+                @focus="!readOnly && (editingColIndex = colIndex, emit('selectTable', table.name), emit('columnHover', { tableName: table.name, columnName: col.name, isPk: col.isPk, isFk: col.isFk, refTable: col.refTable, isHovering: true }), emitOpenTypeMenu(col, colIndex, $event))"
                 @input="handleColumnTypeInputWithMenu(col, colIndex, $event)"
                 @blur="handleColumnBlur(col, colIndex); emit('closeTypeAutocomplete')"
                 @keydown="emit('typeKeydown', $event)" aria-label="Tipo da coluna" />

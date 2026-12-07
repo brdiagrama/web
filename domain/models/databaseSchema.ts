@@ -36,4 +36,5 @@ export interface DatabaseSchema {
   tables: Record<string, Table>;
   relationships: Relationship[];
   warnings?: DatabaseProblem[];
+  hasDdlModifications?: boolean;
 }

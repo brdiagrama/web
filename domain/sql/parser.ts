@@ -1,7 +1,8 @@
 import { Parser } from 'node-sql-parser';
 import type { DatabaseSchema, Table, Relationship } from '../models/databaseSchema';
-import { extractTable, extractColumnName, extractTableName, generateId } from './extractors';
-import { detectCardinality, updateInheritanceTables, updateJunctionRelationships } from './relationshipDetector';
+import { extractTable, extractColumnName, extractTableName } from './extractors';
+import { updateInheritanceTables, updateJunctionRelationships } from './relationshipDetector';
+import { applyAlterTable, applyDropTable, resolvePendingForeignKeys, type PendingForeignKey } from './ddlApplier';
 import { extractColumnRawTypesFromSql } from './sqlLineMapper';
 import { validateSchemaSemantics } from './semanticValidator';
 
@@ -32,9 +33,13 @@ export function parseSqlSchema(sql: string, dialect: SqlDialect = 'MySQL'): Data
     const parsed = parser.astify(sql, { database: dialect });
     const astList: any[] = Array.isArray(parsed) ? parsed : [parsed];
 
-    // Extração de tabelas e validação de nomes duplicados
+    // Execução sequencial de CREATE TABLE, ALTER TABLE e DROP TABLE
     let tableIndex = 0;
+    let hasDdlModifications = false;
     const seenTableNames = new Set<string>();
+    const pendingFks: PendingForeignKey[] = [];
+    const alteredColumnTypes = new Set<string>();
+
     astList.forEach((ast: any) => {
         if (ast?.type === 'create' && ast?.keyword === 'table') {
             const tableData = extractTable(ast, tableIndex++);
@@ -57,69 +62,45 @@ export function parseSqlSchema(sql: string, dialect: SqlDialect = 'MySQL'): Data
             }
             seenTableNames.add(normalizedName);
             tables[tableData.name] = tableData;
+
+            if (ast.create_definitions) {
+                ast.create_definitions.forEach((def: any) => {
+                    if (def.resource === 'column' && def.reference_definition) {
+                        const colName = extractColumnName(def.column);
+                        const refTable = extractTableName(def.reference_definition.table);
+                        const toCol = extractColumnName(def.reference_definition.definition?.[0]) || 'id';
+                        if (colName && refTable) {
+                            pendingFks.push({ fromTable: tableData.name, fromCol: colName, toTable: refTable, toCol });
+                        }
+                    }
+                    if (def.resource === 'constraint' && def.constraint_type?.toLowerCase() === 'foreign key') {
+                        const fkCol = extractColumnName(def.definition?.[0]);
+                        const refTable = extractTableName(def.reference_definition?.table);
+                        const toCol = extractColumnName(def.reference_definition?.definition?.[0]) || 'id';
+                        if (fkCol && refTable) {
+                            pendingFks.push({ fromTable: tableData.name, fromCol: fkCol, toTable: refTable, toCol });
+                        }
+                    }
+                });
+            }
+        } else if (ast?.type === 'alter') {
+            hasDdlModifications = true;
+            applyAlterTable(ast, tables, seenTableNames, pendingFks, alteredColumnTypes);
+        } else if (ast?.type === 'drop' && ast?.keyword === 'table') {
+            hasDdlModifications = true;
+            applyDropTable(ast, tables, seenTableNames, pendingFks);
         }
     });
 
-    // Extração de relacionamentos (Inline e Explicit)
-    astList.forEach((ast: any) => {
-        if (ast?.type === 'create' && ast?.keyword === 'table') {
-            const tableName = extractTableName(ast.table);
-            const tableData = tableName ? tables[tableName] : undefined;
+    resolvePendingForeignKeys(pendingFks, tables, relationships);
 
-            if (!tableData || !ast.create_definitions) return;
-
-            ast.create_definitions.forEach((def: any) => {
-                // FK Inline
-                if (def.resource === 'column' && def.reference_definition) {
-                    const colName = extractColumnName(def.column);
-                    const column = tableData.columns.find(c => c.name === colName);
-                    if (column) {
-                        const refTableName = extractTableName(def.reference_definition.table);
-                        column.isFk = true;
-                        column.refTable = refTableName;
-                        const toColName = extractColumnName(def.reference_definition.definition?.[0]) || 'id';
-
-                        relationships.push({
-                            id: generateId(),
-                            fromTable: tableName,
-                            fromCol: column.name,
-                            toTable: refTableName,
-                            toCol: toColName,
-                            cardinality: detectCardinality(column, tableData, refTableName, tables)
-                        });
-                    }
-                }
-
-                // FK Explícita (Constraint)
-                if (def.resource === 'constraint' && def.constraint_type?.toLowerCase() === 'foreign key') {
-                    const fkColumnName = extractColumnName(def.definition?.[0]);
-                    const fkColumn = tableData.columns.find(c => c.name === fkColumnName);
-                    if (fkColumn) {
-                        const refTableName = extractTableName(def.reference_definition?.table);
-                        fkColumn.isFk = true;
-                        fkColumn.refTable = refTableName;
-                        const toColumnName = extractColumnName(def.reference_definition?.definition?.[0]) || 'id';
-
-                        relationships.push({
-                            id: generateId(),
-                            fromTable: tableName,
-                            fromCol: fkColumnName,
-                            toTable: refTableName,
-                            toCol: toColumnName,
-                            cardinality: detectCardinality(fkColumn, tableData, refTableName, tables)
-                        });
-                    }
-                }
-            });
-        }
-    });
-
-    // Preservar a formatação exata do tipo escrito no SQL (maiúsculas/minúsculas e espaçamento interno)
+    // Preservar a formatação exata do tipo escrito no SQL (maiúsculas/minúsculas e espaçamento interno),
+    // sem sobrescrever tipos alterados posteriormente por ALTER TABLE MODIFY/CHANGE
     const rawTypesMap = extractColumnRawTypesFromSql(sql, tables);
     for (const table of Object.values(tables)) {
         for (const col of table.columns) {
             const rawKey = `${table.name}.${col.name}`;
-            if (rawTypesMap[rawKey]) {
+            if (!alteredColumnTypes.has(rawKey) && rawTypesMap[rawKey]) {
                 col.type = rawTypesMap[rawKey];
             }
         }
@@ -130,5 +111,5 @@ export function parseSqlSchema(sql: string, dialect: SqlDialect = 'MySQL'): Data
 
     const warnings = validateSchemaSemantics(sql, astList, { tables, relationships });
 
-    return { tables, relationships, warnings };
+    return { tables, relationships, warnings, hasDdlModifications };
 }

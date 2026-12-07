@@ -17,6 +17,22 @@ export type EditableRelationshipCardinality =
   | 'inheritance'
   | 'many-to-many';
 
+export interface CardinalityOptionMeta {
+  value: EditableRelationshipCardinality;
+  notation: string;
+  label: string;
+  hint: string;
+}
+
+export const RELATIONSHIP_CARDINALITY_OPTIONS: CardinalityOptionMeta[] = [
+  { value: 'zero-to-many', notation: '1 : 0..N', label: 'Um para zero ou muitos', hint: 'Obrigatório' },
+  { value: 'optional-many', notation: '0..1 : 0..N', label: 'Zero ou um para zero ou muitos', hint: 'Opcional' },
+  { value: 'one-to-one', notation: '1 : 1', label: 'Um para um', hint: 'Obrigatório' },
+  { value: 'zero-to-one', notation: '1 : 0..1', label: 'Um para zero ou um', hint: 'Opcional' },
+  { value: 'inheritance', notation: 'IS-A', label: 'Herança', hint: 'PK = FK' },
+  { value: 'many-to-many', notation: 'N : N', label: 'Muitos para muitos', hint: 'PK composta' },
+];
+
 /**
  * Remove uma Foreign Key de uma tabela no SQL, suportando tanto
  * constraint de rodapé (`FOREIGN KEY (col) REFERENCES ...`) quanto inline (`col INT REFERENCES ...`),

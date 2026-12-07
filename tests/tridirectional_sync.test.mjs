@@ -2076,6 +2076,102 @@ console.log('--- Iniciando Bateria 30: Toggle de Constraints (PK, UQ, NN) em SQL
 }
 
 // ============================================================================
+// BATERIA 37: DDL (ALTER TABLE e DROP TABLE)
+// ============================================================================
+console.log('Executando Bateria 37: DDL (ALTER TABLE e DROP TABLE)...');
+{
+  // 1. ADD COLUMN + ADD CONSTRAINT FOREIGN KEY + ADD PRIMARY KEY + ADD UNIQUE
+  const sqlAlter1 = [
+    'CREATE TABLE clientes (id INT, nome VARCHAR(100));',
+    'CREATE TABLE pedidos (id INT PRIMARY KEY);',
+    'ALTER TABLE clientes ADD PRIMARY KEY (id);',
+    'ALTER TABLE clientes ADD COLUMN email VARCHAR(150) NOT NULL;',
+    'ALTER TABLE clientes ADD CONSTRAINT uq_email UNIQUE (email);',
+    'ALTER TABLE pedidos ADD COLUMN cliente_id INT NOT NULL;',
+    'ALTER TABLE pedidos ADD CONSTRAINT fk_pedidos_cliente FOREIGN KEY (cliente_id) REFERENCES clientes(id);',
+  ].join('\n');
+  const sim1 = new TridirectionalSimulator(sqlAlter1, 'MySQL');
+  assertEqual(sim1.errors.length, 0, '[Bateria 37.1] Zero erros no parse de ALTER TABLE');
+  assertEqual(sim1.schema.tables.clientes.columns.find((c) => c.name === 'id')?.isPk, true, '[Bateria 37.1] ADD PRIMARY KEY marca id como PK');
+  const emailCol = sim1.schema.tables.clientes.columns.find((c) => c.name === 'email');
+  assertEqual(Boolean(emailCol), true, '[Bateria 37.1] ADD COLUMN adiciona email');
+  assertEqual(emailCol?.nullable, false, '[Bateria 37.1] ADD COLUMN preserva NOT NULL');
+  assertEqual(emailCol?.unique, true, '[Bateria 37.1] ADD CONSTRAINT UNIQUE marca email como unique');
+  assertEqual(sim1.schema.relationships.length, 1, '[Bateria 37.1] ADD CONSTRAINT FOREIGN KEY cria relacionamento');
+  assertEqual(sim1.schema.relationships[0].fromTable, 'pedidos', '[Bateria 37.1] Relacionamento sai de pedidos');
+  assertEqual(sim1.schema.relationships[0].toTable, 'clientes', '[Bateria 37.1] Relacionamento aponta para clientes');
+  assertEqual(sim1.schema.relationships[0].cardinality, 'zero-to-many', '[Bateria 37.1] Cardinalidade 1:0..N (NOT NULL)');
+
+  // 2. MODIFY COLUMN + DROP COLUMN (limpando FK) + DROP PRIMARY KEY
+  const sqlAlter2 = [
+    'CREATE TABLE usuarios (id INT PRIMARY KEY, bio VARCHAR(50), temp_id INT);',
+    'CREATE TABLE ref_tab (id INT PRIMARY KEY);',
+    'ALTER TABLE usuarios ADD CONSTRAINT fk_temp FOREIGN KEY (temp_id) REFERENCES ref_tab(id);',
+    'ALTER TABLE usuarios MODIFY COLUMN bio TEXT NOT NULL;',
+    'ALTER TABLE usuarios DROP COLUMN temp_id;',
+    'ALTER TABLE usuarios DROP PRIMARY KEY;',
+  ].join('\n');
+  const sim2 = new TridirectionalSimulator(sqlAlter2, 'MySQL');
+  assertEqual(sim2.errors.length, 0, '[Bateria 37.2] Zero erros em MODIFY/DROP COLUMN/DROP PK');
+  const bioCol = sim2.schema.tables.usuarios.columns.find((c) => c.name === 'bio');
+  assertEqual(bioCol?.type, 'TEXT', '[Bateria 37.2] MODIFY COLUMN altera tipo para TEXT');
+  assertEqual(bioCol?.nullable, false, '[Bateria 37.2] MODIFY COLUMN aplica NOT NULL');
+  assertEqual(sim2.schema.tables.usuarios.columns.some((c) => c.name === 'temp_id'), false, '[Bateria 37.2] DROP COLUMN remove temp_id');
+  assertEqual(sim2.schema.relationships.length, 0, '[Bateria 37.2] DROP COLUMN remove relacionamento da FK');
+  assertEqual(sim2.schema.tables.usuarios.columns.find((c) => c.name === 'id')?.isPk, false, '[Bateria 37.2] DROP PRIMARY KEY remove flag isPk');
+
+  // 3. RENAME TABLE mantendo relacionamentos sincronizados
+  const sqlRename = [
+    'CREATE TABLE categorias (id INT PRIMARY KEY);',
+    'CREATE TABLE itens (id INT PRIMARY KEY, cat_id INT, FOREIGN KEY (cat_id) REFERENCES categorias(id));',
+    'ALTER TABLE categorias RENAME TO grupos;',
+    'ALTER TABLE itens RENAME TO produtos;',
+  ].join('\n');
+  const sim3 = new TridirectionalSimulator(sqlRename, 'MySQL');
+  assertEqual(sim3.errors.length, 0, '[Bateria 37.3] Zero erros em RENAME TABLE');
+  assertEqual(Boolean(sim3.schema.tables.grupos && sim3.schema.tables.produtos), true, '[Bateria 37.3] Tabelas renomeadas presentes');
+  assertEqual(Boolean(sim3.schema.tables.categorias || sim3.schema.tables.itens), false, '[Bateria 37.3] Nomes antigos removidos');
+  assertEqual(sim3.schema.relationships.length, 1, '[Bateria 37.3] Relacionamento preservado após RENAME');
+  assertEqual(sim3.schema.relationships[0].fromTable, 'produtos', '[Bateria 37.3] fromTable atualizado para produtos');
+  assertEqual(sim3.schema.relationships[0].toTable, 'grupos', '[Bateria 37.3] toTable atualizado para grupos');
+
+  // 4. DROP TABLE IF EXISTS + recriação com mesmo nome
+  const sqlDrop = [
+    'CREATE TABLE obsoleta (id INT PRIMARY KEY);',
+    'CREATE TABLE ativa (id INT PRIMARY KEY, obs_id INT, FOREIGN KEY (obs_id) REFERENCES obsoleta(id));',
+    'DROP TABLE IF EXISTS ativa;',
+    'DROP TABLE obsoleta;',
+    'CREATE TABLE obsoleta (id BIGINT PRIMARY KEY, titulo VARCHAR(80));',
+  ].join('\n');
+  const sim4 = new TridirectionalSimulator(sqlDrop, 'MySQL');
+  assertEqual(sim4.errors.length, 0, '[Bateria 37.4] Zero erros em DROP TABLE + recriação');
+  assertEqual(Boolean(sim4.schema.tables.ativa), false, '[Bateria 37.4] Tabela ativa removida pelo DROP TABLE');
+  assertEqual(sim4.schema.relationships.length, 0, '[Bateria 37.4] Relacionamento da tabela dropada removido');
+  assertEqual(sim4.schema.tables.obsoleta.columns.length, 2, '[Bateria 37.4] Tabela obsoleta recriada com 2 colunas');
+
+  // 5. PostgreSQL: ALTER TABLE ADD CONSTRAINT FOREIGN KEY + DROP TABLE IF EXISTS
+  const sqlPg = [
+    'CREATE TABLE orgs (id SERIAL PRIMARY KEY);',
+    'CREATE TABLE membros (id SERIAL PRIMARY KEY, org_id INT NOT NULL);',
+    'CREATE TABLE temp_log (id SERIAL PRIMARY KEY);',
+    'ALTER TABLE membros ADD CONSTRAINT fk_org FOREIGN KEY (org_id) REFERENCES orgs(id);',
+    'DROP TABLE IF EXISTS temp_log;',
+  ].join('\n');
+  const simPg = new TridirectionalSimulator(sqlPg, 'PostgreSQL');
+  assertEqual(simPg.errors.length, 0, '[Bateria 37.5 - PostgreSQL] Zero erros');
+  assertEqual(Boolean(simPg.schema.tables.temp_log), false, '[Bateria 37.5 - PostgreSQL] DROP TABLE IF EXISTS remove temp_log');
+  assertEqual(simPg.schema.relationships.length, 1, '[Bateria 37.5 - PostgreSQL] ALTER TABLE ADD CONSTRAINT cria FK');
+
+  // 6. hasDdlModifications + consolidateSql converte ALTER/DROP em CREATE TABLE limpos
+  assertEqual(sim1.diagram.hasDdlModifications.value, true, '[Bateria 37.6] hasDdlModifications true quando há ALTER TABLE');
+  sim1.diagram.consolidateSql();
+  assertEqual(sim1.errors.length, 0, '[Bateria 37.6] Zero erros após consolidateSql');
+  assertEqual(sim1.diagram.hasDdlModifications.value, false, '[Bateria 37.6] hasDdlModifications false após consolidação');
+  assertEqual(sim1.schema.relationships.length, 1, '[Bateria 37.6] Relacionamento preservado após consolidação');
+  assertEqual(sim1.schema.tables.clientes.columns.some((c) => c.name === 'email'), true, '[Bateria 37.6] Coluna adicionada via ALTER preservada no CREATE TABLE');
+}
+
+// ============================================================================
 // RELATÓRIO FINAL
 // ============================================================================
 console.log(`\n========================================================`);
