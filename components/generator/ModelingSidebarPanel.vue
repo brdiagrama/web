@@ -1000,7 +1000,17 @@ watch(
     <header class="modeling-header">
       <div class="header-brand">
         <div class="brand-icon-wrap" aria-hidden="true">
-          <Database :size="17" />
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            aria-hidden="true"
+          >
+            <rect x="3.5" y="2.5" width="17" height="19" rx="2" stroke="currentColor" stroke-width="2" />
+            <line x1="3.5" y1="7.5" x2="20.5" y2="7.5" stroke="currentColor" stroke-width="2" />
+          </svg>
         </div>
         <span class="brand-title">Modelagem</span>
       </div>
