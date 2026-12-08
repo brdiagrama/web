@@ -11,6 +11,7 @@ export interface Column {
 
 export interface Table {
   id?: string;
+  uid?: string;
   name: string;
   columns: Column[];
   isJunction?: boolean;

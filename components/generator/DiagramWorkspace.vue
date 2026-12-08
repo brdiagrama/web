@@ -45,10 +45,14 @@
         </g>
 
         <!-- Tabelas -->
-        <g class="tables-layer">
+        <g
+          class="tables-layer"
+          @mouseover="handleCanvasErrorTooltipOver"
+          @mouseout="handleCanvasErrorTooltipOut"
+        >
           <DiagramTableNode
             v-for="(table, index) in renderedTablesList"
-            :key="table.id || index"
+            :key="table.uid || table.id || index"
             :table="table"
             :display-name="getTableDisplayName(table.name)"
             :error-message="getTableErrorMessage(table.name)"
@@ -96,6 +100,17 @@
         </g>
       </g>
     </DiagramCanvas>
+
+    <v-tooltip
+      v-if="canvasErrorTooltip.target"
+      :key="canvasErrorTooltip.key"
+      :model-value="canvasErrorTooltip.open"
+      :activator="canvasErrorTooltip.target"
+      :text="canvasErrorTooltip.text"
+      location="top"
+      :theme="isCanvasDark ? 'dark' : 'light'"
+      :open-on-hover="false"
+    />
 
     <ColumnTypeAutocomplete
       ref="canvasTypeAutocompleteRef"
@@ -365,6 +380,38 @@ const isRelationshipSelected = (rel) => {
 
 const notifyDdlLocked = () => {
   toastError("Converta o SQL para CREATE TABLE no painel de modelagem para editar.");
+};
+
+const canvasErrorTooltip = ref({
+  open: false,
+  text: "",
+  target: null,
+  key: 0,
+});
+
+const handleCanvasErrorTooltipOver = (event) => {
+  const el = event.target?.closest?.("[data-error-tooltip]");
+  if (!el) return;
+  const text = el.getAttribute("data-error-tooltip");
+  if (!text) return;
+  if (canvasErrorTooltip.value.target === el && canvasErrorTooltip.value.open && canvasErrorTooltip.value.text === text) {
+    return;
+  }
+  const isSameTarget = canvasErrorTooltip.value.target === el;
+  canvasErrorTooltip.value = {
+    open: true,
+    text,
+    target: el,
+    key: isSameTarget ? canvasErrorTooltip.value.key : canvasErrorTooltip.value.key + 1,
+  };
+};
+
+const handleCanvasErrorTooltipOut = (event) => {
+  const target = canvasErrorTooltip.value.target;
+  if (!target) return;
+  const related = event.relatedTarget;
+  if (related && target.contains(related)) return;
+  canvasErrorTooltip.value.open = false;
 };
 
 const handleSelectRelationship = ({ relationship, position }) => {

@@ -609,14 +609,39 @@ const cleanupColumnDragListeners = () => {
   document.body.style.userSelect = "";
 };
 
+let reorderFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+const finishPendingColumnReorder = () => {
+  if (reorderFallbackTimer !== null) {
+    clearTimeout(reorderFallbackTimer);
+    reorderFallbackTimer = null;
+  }
+  if (!isCommittingReorder.value) return;
+  columnDrag.value = null;
+  nextTick(() => {
+    requestAnimationFrame(() => {
+      isCommittingReorder.value = false;
+    });
+  });
+};
+
+watch(
+  () => props.tables,
+  () => {
+    if (isCommittingReorder.value && columnDrag.value) {
+      finishPendingColumnReorder();
+    }
+  }
+);
+
 const commitColumnReorder = (tableName: string, fromIndex: number, toIndex: number) => {
   if (fromIndex !== toIndex) {
     isCommittingReorder.value = true;
     reorderColumn(tableName, fromIndex, toIndex);
-    columnDrag.value = null;
-    requestAnimationFrame(() => {
-      isCommittingReorder.value = false;
-    });
+    if (reorderFallbackTimer !== null) {
+      clearTimeout(reorderFallbackTimer);
+    }
+    reorderFallbackTimer = setTimeout(finishPendingColumnReorder, 250);
     return;
   }
   columnDrag.value = null;
@@ -1163,7 +1188,7 @@ watch(
       >
         <div 
           v-for="(table, index) in tableList" 
-          :key="table.id || index"
+          :key="table.uid || table.id || index"
           :data-table-name="table.name"
           class="table-accordion-card"
           :class="{ 
@@ -1176,7 +1201,7 @@ watch(
           <!-- Cabeçalho do Card da Tabela -->
           <div 
             class="card-header"
-            :title="getCardErrorMessage(table.name) || undefined"
+            :data-tooltip="getCardErrorMessage(table.name) || undefined"
             @click="toggleExpandTable(table.name)"
             role="button"
             :aria-expanded="isTableExpanded(table.name)"

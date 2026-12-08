@@ -182,6 +182,27 @@ const isColTypeInError = (col: Column) => {
   return !!(props.errorMessage && props.draftColumnTypes && draftKey in props.draftColumnTypes);
 };
 
+const suppressIconTransition = ref(false);
+
+watch(
+  () => props.table.columns,
+  (nextCols, prevCols) => {
+    if (!prevCols || nextCols.length !== prevCols.length) return;
+    const orderChanged = nextCols.some((c, i) => c.name !== prevCols[i]?.name);
+    if (!orderChanged) return;
+    const prevSet = new Set(prevCols.map((c) => c.name));
+    const sameSet = nextCols.every((c) => prevSet.has(c.name));
+    if (!sameSet) return;
+
+    suppressIconTransition.value = true;
+    nextTick(() => {
+      requestAnimationFrame(() => {
+        suppressIconTransition.value = false;
+      });
+    });
+  }
+);
+
 const handleReadOnlyInputPointerDown = (event: Event) => {
   if (!props.readOnly) return;
   event.preventDefault();
@@ -339,14 +360,13 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
 </script>
 
 <template>
-  <g :transform="`translate(${x}, ${y})`" class="table-group" :class="{
+  <g :transform="`translate(${x}, ${y})`" class="table-group" :data-error-tooltip="errorMessage || undefined" :class="{
     selected: isSelected,
     'is-dragging': isDragging,
     'is-entering': isEntering,
     'is-error': !!errorMessage,
     'is-simplified': detailLevel === 'simplified'
   }" :style="{ cursor: isPanMode ? 'grab' : (isDragging ? 'grabbing' : 'move') }" @pointerdown="handleDragStart">
-    <title v-if="errorMessage">{{ errorMessage }}</title>
     <rect :width="tableWidth" :height="tableHeight" class="table-bg" :class="{ selected: isSelected }" rx="6" />
 
     <path
@@ -392,7 +412,7 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
 
         <g :transform="`translate(8, ${headerHeight + 20 + colIndex * rowHeight - 10})`"
           style="pointer-events: none; transform-origin: top left;">
-          <Transition name="icon-pop">
+          <Transition name="icon-pop" :css="!suppressIconTransition">
             <g v-if="col.isPk" class="pk-icon">
               <Key :size="15" stroke-width="2" style="display: block;" />
             </g>
@@ -663,7 +683,7 @@ const handleColumnBlur = (col: Column, colIndex: number) => {
 }
 
 .table-title-input.is-title-error {
-  color: #921717 !important;
+  color: #ffffff !important;
 }
 
 .table-title {

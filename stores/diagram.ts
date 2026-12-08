@@ -75,6 +75,25 @@ export interface DiagramState {
 }
 
 let currentLoadId = 0;
+let nextStableTableId = 1;
+const tableStableIds = new Map<string, string>();
+
+function assignStableTableIds(tables: Record<string, Table>): void {
+  const activeNames = new Set(Object.keys(tables));
+  for (const existingName of tableStableIds.keys()) {
+    if (!activeNames.has(existingName)) {
+      tableStableIds.delete(existingName);
+    }
+  }
+  for (const name of activeNames) {
+    let stableId = tableStableIds.get(name);
+    if (!stableId) {
+      stableId = `tbl_${nextStableTableId++}`;
+      tableStableIds.set(name, stableId);
+    }
+    tables[name]!.uid = stableId;
+  }
+}
 
 export const useDiagramStore = defineStore('diagram', {
   state: (): DiagramState => ({
@@ -166,6 +185,7 @@ export const useDiagramStore = defineStore('diagram', {
 
         const allTableNames = Object.keys(newSchema.tables);
         const totalTables = allTableNames.length;
+        assignStableTableIds(newSchema.tables);
 
         const layoutResult = generateLayout(newSchema, this.positions);
         this.positions = layoutResult.positions;
@@ -517,33 +537,42 @@ export const useDiagramStore = defineStore('diagram', {
       nextTableDrafts[activeTableKey] = newSqlName;
       this.draftTableNames = nextTableDrafts;
 
-      const sourceTable = this.schema.tables[baseName];
-      const targetTableIndex = sourceTable?.id?.startsWith('table_idx_')
-        ? parseInt(sourceTable.id.replace('table_idx_', ''), 10)
-        : undefined;
+      const schemaKeys = Object.keys(this.schema.tables);
+      const foundTableIdx = schemaKeys.indexOf(baseName);
+      const targetTableIndex = foundTableIdx !== -1 ? foundTableIdx : undefined;
 
       // Só transfere a posição se o novo nome não for uma outra tabela que já existe no schema!
       const isCollidingWithExisting = Boolean(
         newSqlName && newSqlName !== baseName && this.schema.tables[newSqlName]
       );
+      const isOldCollidingWithExisting = Boolean(
+        oldSqlName && oldSqlName !== baseName && this.schema.tables[oldSqlName]
+      );
 
-      const sourcePos = this.positions[baseName] || this.positions[oldSqlName];
+      if (newSqlName && !isCollidingWithExisting) {
+        const stableId = tableStableIds.get(baseName) || (!isOldCollidingWithExisting ? tableStableIds.get(oldSqlName) : undefined);
+        if (stableId) {
+          tableStableIds.set(newSqlName, stableId);
+        }
+      }
+
+      const sourcePos = this.positions[baseName] || (!isOldCollidingWithExisting ? this.positions[oldSqlName] : undefined);
       if (sourcePos && newSqlName && !isCollidingWithExisting) {
         this.positions[newSqlName] = { ...sourcePos };
       }
 
-      if (newSqlName && !isCollidingWithExisting && (this.selectedTableNames.has(baseName) || this.selectedTableNames.has(oldSqlName))) {
+      if (newSqlName && !isCollidingWithExisting && (this.selectedTableNames.has(baseName) || (!isOldCollidingWithExisting && this.selectedTableNames.has(oldSqlName)))) {
         this.selectedTableNames.add(newSqlName);
       }
 
       if (!isCollidingWithExisting) {
-        const orderIdx = this.tableOrder.indexOf(oldSqlName);
-        if (orderIdx !== -1 && newSqlName) {
-          this.tableOrder[orderIdx] = newSqlName;
-        } else {
-          const baseIdx = this.tableOrder.indexOf(baseName);
-          if (baseIdx !== -1 && newSqlName) {
-            this.tableOrder[baseIdx] = newSqlName;
+        const baseIdx = this.tableOrder.indexOf(baseName);
+        if (baseIdx !== -1 && newSqlName) {
+          this.tableOrder[baseIdx] = newSqlName;
+        } else if (!isOldCollidingWithExisting) {
+          const orderIdx = this.tableOrder.indexOf(oldSqlName);
+          if (orderIdx !== -1 && newSqlName) {
+            this.tableOrder[orderIdx] = newSqlName;
           }
         }
         if (newSqlName) {
@@ -551,7 +580,14 @@ export const useDiagramStore = defineStore('diagram', {
         }
       }
 
-      const updatedSql = replaceTableNameInSql(this.sqlCode, oldSqlName, newSqlName, targetTableIndex, baseName);
+      const updatedSql = replaceTableNameInSql(
+        this.sqlCode,
+        oldSqlName,
+        newSqlName,
+        targetTableIndex,
+        baseName,
+        isOldCollidingWithExisting
+      );
       this.setSql(updatedSql, true);
       return true;
     },

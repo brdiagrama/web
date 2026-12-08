@@ -45,13 +45,16 @@ export function replaceTableNameInSql(
   oldName: string,
   newName: string,
   targetTableIndex?: number,
-  originalTableName?: string
+  originalTableName?: string,
+  skipOldRefUpdate = false
 ): string {
   if (!sql || oldName === newName) {
     return sql;
   }
 
-  const targetRefs = Array.from(new Set([oldName, originalTableName].filter(Boolean)));
+  const targetRefs = Array.from(
+    new Set((skipOldRefUpdate ? [originalTableName] : [oldName, originalTableName]).filter(Boolean))
+  );
   const refPattern = targetRefs.map(escapeRegExp).join('|');
   const anyCreateRegex =
     /(\bCREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?\s+(?:[`"'\[]?[^\s(`"'\]]+\.)?[`"'\[]?)([^\s(`"'\].]*)([`"'\]?\s*[\(\s])/gi;
