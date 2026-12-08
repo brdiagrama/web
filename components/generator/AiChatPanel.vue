@@ -9,11 +9,14 @@ import { AiError, describeAiError } from "@/ai/shared/errors";
 import type { AiChatRequest, AiProviderConfig, ChatMessage } from "@/ai/types";
 import AiProviderSelector from "@/components/generator/AiProviderSelector.vue";
 import AiSettingsPanel from "@/components/generator/AiSettingsPanel.vue";
+import { useGeneratorTheme } from "@/composables/useGeneratorTheme";
 
 const emit = defineEmits<{ (e: "close"): void }>();
 
 const diagram = useDiagramStore();
 const settings = useAiSettingsStore();
+const { isModelingDark } = useGeneratorTheme();
+const tooltipTheme = computed(() => (isModelingDark.value ? "dark" : "light"));
 const messages = ref<ChatMessage[]>([]);
 const input = ref("");
 const loading = ref(false);
@@ -23,6 +26,7 @@ const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const chatRef = ref<HTMLElement | null>(null);
 // Altura definida arrastando a barra do topo; null = altura padrão (45% do painel).
 const chatHeight = ref<number | null>(null);
+const isResizing = ref(false);
 let controller: AbortController | null = null;
 
 const MIN_CHAT_HEIGHT = 240;
@@ -34,12 +38,14 @@ function startChatResize(e: PointerEvent) {
   e.preventDefault();
   const handle = e.currentTarget as HTMLElement;
   handle.setPointerCapture(e.pointerId);
+  isResizing.value = true;
   const panelBottom = panel.getBoundingClientRect().bottom;
   const maxHeight = panel.clientHeight - MIN_LIST_ABOVE;
   const onMove = (move: PointerEvent) => {
     chatHeight.value = Math.min(maxHeight, Math.max(MIN_CHAT_HEIGHT, panelBottom - move.clientY));
   };
   const onUp = () => {
+    isResizing.value = false;
     handle.removeEventListener("pointermove", onMove);
     handle.removeEventListener("pointerup", onUp);
   };
@@ -168,13 +174,26 @@ function onKeydown(e: KeyboardEvent) {
     aria-label="Chat com IA"
     :style="chatHeight ? { height: `${chatHeight}px` } : undefined"
   >
-    <div
-      class="ai-chat-resizer"
-      role="separator"
-      aria-orientation="horizontal"
-      aria-label="Arraste para ajustar a altura do chat"
-      @pointerdown="startChatResize"
-    ></div>
+    <!-- Mesma dica das barras de redimensionar entre os painéis do gerador. -->
+    <v-tooltip
+      text="Arrastar para redimensionar"
+      location="top"
+      target="cursor"
+      :offset="12"
+      :disabled="isResizing"
+      :theme="tooltipTheme"
+    >
+      <template #activator="{ props: tooltipProps }">
+        <div
+          v-bind="tooltipProps"
+          class="ai-chat-resizer"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Arraste para ajustar a altura do chat"
+          @pointerdown="startChatResize"
+        ></div>
+      </template>
+    </v-tooltip>
     <header class="ai-chat-header">
       <div class="ai-chat-title">
         <Bot :size="16" />
@@ -182,22 +201,34 @@ function onKeydown(e: KeyboardEvent) {
         <AiProviderSelector />
       </div>
       <div class="ai-chat-actions">
-        <button
-          type="button"
-          title="Configurações da IA"
-          aria-label="Configurações da IA"
-          :aria-expanded="settingsOpen"
-          :class="{ 'is-active': settingsOpen }"
-          @click="settingsOpen = !settingsOpen"
-        >
-          <Settings :size="15" />
-        </button>
-        <button type="button" title="Limpar conversa" aria-label="Limpar conversa" @click="clearChat">
-          <Trash2 :size="14" />
-        </button>
-        <button type="button" title="Fechar chat" aria-label="Fechar chat" @click="emit('close')">
-          <X :size="15" />
-        </button>
+        <v-tooltip text="Configurações da IA" location="bottom" :theme="tooltipTheme">
+          <template #activator="{ props: tooltipProps }">
+            <button
+              v-bind="tooltipProps"
+              type="button"
+              aria-label="Configurações da IA"
+              :aria-expanded="settingsOpen"
+              :class="{ 'is-active': settingsOpen }"
+              @click="settingsOpen = !settingsOpen"
+            >
+              <Settings :size="15" />
+            </button>
+          </template>
+        </v-tooltip>
+        <v-tooltip text="Limpar conversa" location="bottom" :theme="tooltipTheme">
+          <template #activator="{ props: tooltipProps }">
+            <button v-bind="tooltipProps" type="button" aria-label="Limpar conversa" @click="clearChat">
+              <Trash2 :size="14" />
+            </button>
+          </template>
+        </v-tooltip>
+        <v-tooltip text="Fechar chat" location="bottom" :theme="tooltipTheme">
+          <template #activator="{ props: tooltipProps }">
+            <button v-bind="tooltipProps" type="button" aria-label="Fechar chat" @click="emit('close')">
+              <X :size="15" />
+            </button>
+          </template>
+        </v-tooltip>
       </div>
     </header>
 
@@ -236,12 +267,20 @@ function onKeydown(e: KeyboardEvent) {
         aria-label="Mensagem para a IA"
         @keydown="onKeydown"
       />
-      <button v-if="loading" type="button" title="Parar" aria-label="Parar resposta" @click="stop">
-        <Square :size="14" />
-      </button>
-      <button v-else type="submit" title="Enviar" aria-label="Enviar mensagem" :disabled="!canSend">
-        <Send :size="15" />
-      </button>
+      <v-tooltip v-if="loading" text="Parar resposta" location="top" :theme="tooltipTheme">
+        <template #activator="{ props: tooltipProps }">
+          <button v-bind="tooltipProps" type="button" aria-label="Parar resposta" @click="stop">
+            <Square :size="14" />
+          </button>
+        </template>
+      </v-tooltip>
+      <v-tooltip v-else text="Enviar mensagem" location="top" :theme="tooltipTheme">
+        <template #activator="{ props: tooltipProps }">
+          <button v-bind="tooltipProps" type="submit" aria-label="Enviar mensagem" :disabled="!canSend">
+            <Send :size="15" />
+          </button>
+        </template>
+      </v-tooltip>
     </form>
   </section>
 </template>
