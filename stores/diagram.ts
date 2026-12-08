@@ -609,13 +609,19 @@ export const useDiagramStore = defineStore('diagram', {
       const resolvedIndex = targetColIndex !== undefined
         ? targetColIndex
         : (table && originalColName ? table.columns.findIndex((c) => c.name === originalColName) : undefined);
+      const isOldColColliding = Boolean(
+        oldColName &&
+        table &&
+        table.columns.some((c, idx) => idx !== resolvedIndex && c.name.toLowerCase() === oldColName.toLowerCase())
+      );
       const updatedSql = replaceColumnNameInSql(
         this.sqlCode,
         tableName,
         oldColName,
         newColName,
         originalColName,
-        resolvedIndex !== undefined && resolvedIndex >= 0 ? resolvedIndex : undefined
+        resolvedIndex !== undefined && resolvedIndex >= 0 ? resolvedIndex : undefined,
+        isOldColColliding
       );
       this.setSql(updatedSql, true);
       return true;

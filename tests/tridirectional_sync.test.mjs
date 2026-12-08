@@ -2172,6 +2172,85 @@ console.log('Executando Bateria 37: DDL (ALTER TABLE e DROP TABLE)...');
 }
 
 // ============================================================================
+// BATERIA 38: Colisão Temporária (Tabela e Coluna) + Estabilidade de table.uid
+// ============================================================================
+console.log('Executando Bateria 38: Colisão temporária (tabela/coluna) e estabilidade de table.uid...');
+{
+  // 1. Renomear tabela passando por nome de tabela existente (nova_tabela_1 -> pessoa -> pessoa_ -> pessoa_fisica)
+  const sqlColisaoTabela = [
+    'CREATE TABLE pessoa (',
+    '  id INT PRIMARY KEY AUTO_INCREMENT,',
+    '  nome VARCHAR(100) NOT NULL',
+    ');',
+    '',
+    'CREATE TABLE nova_tabela_1 (',
+    '  id INT PRIMARY KEY AUTO_INCREMENT,',
+    '  nome VARCHAR(100) NOT NULL,',
+    '  FOREIGN KEY (nome) REFERENCES pessoa(id)',
+    ');',
+  ].join('\n');
+  const simTab = new TridirectionalSimulator(sqlColisaoTabela, 'MySQL');
+  const seqTabela = ['p', 'pe', 'pes', 'pess', 'pesso', 'pessoa', 'pessoa_', 'pessoa_f', 'pessoa_fisica'];
+  let prevTabName = 'nova_tabela_1';
+  for (const nextName of seqTabela) {
+    const baseSchemaName = Object.keys(simTab.schema.tables)[1];
+    simTab.diagram.renameTable(prevTabName, nextName, baseSchemaName);
+    prevTabName = nextName;
+  }
+  assertEqual(simTab.errors.length, 0, '[Bateria 38.1] Zero erros após sair da colisão temporária de tabela');
+  assertEqual(Boolean(simTab.schema.tables.pessoa), true, '[Bateria 38.1] Tabela original pessoa preservada');
+  assertEqual(Boolean(simTab.schema.tables.pessoa_fisica), true, '[Bateria 38.1] Nova tabela pessoa_fisica criada');
+  assertEqual(simTab.schema.relationships.length, 1, '[Bateria 38.1] Relacionamento preservado');
+  assertEqual(simTab.schema.relationships[0].fromTable, 'pessoa_fisica', '[Bateria 38.1] FK sai de pessoa_fisica');
+  assertEqual(simTab.schema.relationships[0].toTable, 'pessoa', '[Bateria 38.1] FK continua apontando para pessoa (não virou autorreferência)');
+  assertEqual(simTab.store.tableOrder.includes('pessoa'), true, '[Bateria 38.1] tableOrder preserva pessoa');
+  assertEqual(simTab.store.tableOrder.includes('pessoa_fisica'), true, '[Bateria 38.1] tableOrder inclui pessoa_fisica');
+
+  // 2. Renomear coluna passando por nome de coluna existente (nova_col -> id -> id_ -> id_externo)
+  const sqlColisaoColuna = [
+    'CREATE TABLE usuarios (',
+    '  id INT,',
+    '  nova_col VARCHAR(50),',
+    '  PRIMARY KEY (id)',
+    ');',
+    'CREATE TABLE logs (',
+    '  log_id INT PRIMARY KEY,',
+    '  user_id INT,',
+    '  FOREIGN KEY (user_id) REFERENCES usuarios(id)',
+    ');',
+  ].join('\n');
+  const simCol = new TridirectionalSimulator(sqlColisaoColuna, 'MySQL');
+  const seqCol = ['i', 'id', 'id_', 'id_externo'];
+  let prevColName = 'nova_col';
+  for (const nextCol of seqCol) {
+    const baseColName = simCol.schema.tables.usuarios.columns[1]?.name || 'i';
+    simCol.diagram.renameColumn('usuarios', prevColName, nextCol, baseColName, 1);
+    prevColName = nextCol;
+  }
+  assertEqual(simCol.errors.length, 0, '[Bateria 38.2] Zero erros após sair da colisão temporária de coluna');
+  assertEqual(simCol.schema.tables.usuarios.columns[0].name, 'id', '[Bateria 38.2] Coluna original id preservada');
+  assertEqual(simCol.schema.tables.usuarios.columns[0].isPk, true, '[Bateria 38.2] PRIMARY KEY (id) preservada na coluna original');
+  assertEqual(simCol.schema.tables.usuarios.columns[1].name, 'id_externo', '[Bateria 38.2] Coluna renomeada para id_externo');
+  assertEqual(simCol.schema.relationships[0].toCol, 'id', '[Bateria 38.2] REFERENCES usuarios(id) preservado na tabela logs');
+
+  // 3. Estabilidade de table.uid ao apagar primeira tabela e ao renomear
+  const sqlUid = [
+    'CREATE TABLE t1 (id INT PRIMARY KEY);',
+    'CREATE TABLE t2 (id INT PRIMARY KEY);',
+    'CREATE TABLE t3 (id INT PRIMARY KEY);',
+  ].join('\n');
+  const simUid = new TridirectionalSimulator(sqlUid, 'MySQL');
+  const uidT2Before = simUid.schema.tables.t2.uid;
+  const uidT3Before = simUid.schema.tables.t3.uid;
+  assertEqual(Boolean(uidT2Before && uidT3Before && uidT2Before !== uidT3Before), true, '[Bateria 38.3] uids distintos atribuídos');
+  simUid.diagram.removeTable('t1');
+  assertEqual(simUid.schema.tables.t2.uid, uidT2Before, '[Bateria 38.3] uid de t2 permanece igual após apagar t1');
+  assertEqual(simUid.schema.tables.t3.uid, uidT3Before, '[Bateria 38.3] uid de t3 permanece igual após apagar t1');
+  simUid.diagram.renameTable('t2', 't2_renomeada', 't2');
+  assertEqual(simUid.schema.tables.t2_renomeada.uid, uidT2Before, '[Bateria 38.3] uid de t2 transferido ao renomear para t2_renomeada');
+}
+
+// ============================================================================
 // RELATÓRIO FINAL
 // ============================================================================
 console.log(`\n========================================================`);

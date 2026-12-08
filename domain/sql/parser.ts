@@ -4,6 +4,7 @@ import { extractTable, extractColumnName, extractTableName } from './extractors'
 import { updateInheritanceTables, updateJunctionRelationships } from './relationshipDetector';
 import { applyAlterTable, applyDropTable, resolvePendingForeignKeys, type PendingForeignKey } from './ddlApplier';
 import { extractColumnRawTypesFromSql } from './sqlLineMapper';
+import { extractTableBlock } from './schemaModifier';
 import { validateSchemaSemantics } from './semanticValidator';
 
 export type SqlDialect = 'MySQL' | 'MariaDB' | 'PostgreSQL' | 'SQLite' | 'TransactSQL';
@@ -61,6 +62,30 @@ export function parseSqlSchema(sql: string, dialect: SqlDialect = 'MySQL'): Data
                 throw err;
             }
             seenTableNames.add(normalizedName);
+
+            // Validação estrita: impedir colunas duplicadas na mesma tabela
+            const seenColNames = new Set<string>();
+            for (const col of tableData.columns) {
+                const normalizedCol = col.name.toLowerCase();
+                if (seenColNames.has(normalizedCol)) {
+                    const block = extractTableBlock(sql, tableData.name);
+                    const searchStart = block ? block.prefix.length : 0;
+                    const searchText = block ? block.body : sql;
+                    const dupColRegex = new RegExp(`\\b[\`"']?${col.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\`"']?\\b`, 'gi');
+                    let match: RegExpExecArray | null = null;
+                    let lastMatchOffset = searchStart;
+                    while ((match = dupColRegex.exec(searchText)) !== null) {
+                        lastMatchOffset = searchStart + match.index;
+                    }
+                    const errorLine = sql.substring(0, lastMatchOffset).split('\n').length || 1;
+                    const err: any = new Error(`Coluna duplicada: "${col.name}" já existe na tabela "${tableData.name}".`);
+                    err.line = errorLine;
+                    err.location = { start: { line: errorLine, offset: lastMatchOffset } };
+                    throw err;
+                }
+                seenColNames.add(normalizedCol);
+            }
+
             tables[tableData.name] = tableData;
 
             if (ast.create_definitions) {

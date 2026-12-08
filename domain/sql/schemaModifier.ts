@@ -147,7 +147,8 @@ export function replaceColumnNameInSql(
   oldColName: string,
   newColName: string,
   originalColName?: string,
-  targetColIndex?: number
+  targetColIndex?: number,
+  skipOldRefUpdate = false
 ): string {
   if (!sql || oldColName === newColName || !tableName) {
     return sql;
@@ -210,7 +211,9 @@ export function replaceColumnNameInSql(
 
   let updatedPrefix = prefix;
   let updatedSuffix = suffix;
-  const targetConstraintCol = !oldColName && originalColName ? originalColName : oldColName;
+  const targetConstraintCol = skipOldRefUpdate
+    ? (originalColName && originalColName.toLowerCase() !== oldColName.toLowerCase() ? originalColName : '')
+    : (!oldColName && originalColName ? originalColName : oldColName);
 
   if (targetConstraintCol && newColName && targetConstraintCol !== newColName) {
     const escapedTarget = escapeRegExp(targetConstraintCol);
