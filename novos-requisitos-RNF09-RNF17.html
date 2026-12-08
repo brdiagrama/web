@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Novos Requisitos Não Funcionais (RNF09 a RNF17) - BrDiagrama</title>
+<style>
+  body { font-family: Arial, sans-serif; font-size: 11pt; color: #000; max-width: 820px; margin: 32px auto; padding: 0 16px; }
+  table { width: 100%; border-collapse: collapse; margin: 0; }
+  td { border: 1px solid #000; padding: 6px 8px; vertical-align: top; font-size: 11pt; font-family: Arial, sans-serif; }
+  td.label { width: 28%; font-weight: bold; }
+  p.gap { margin: 0; line-height: 18pt; }
+</style>
+</head>
+<body>
+
+<table><tr><td class="label">Identificador:</td><td>RNF09</td></tr><tr><td class="label">Categoria</td><td>Segurança</td></tr><tr><td class="label">Nome:</td><td>Proteção da Chave de API</td></tr><tr><td class="label">Data de Criação:</td><td>07/12/2026</td></tr><tr><td class="label">Autor:</td><td>Leonardo</td></tr><tr><td class="label">Descrição:</td><td>A chave de API informada pelo usuário deve ficar apenas na memória da página, sem ser gravada no navegador nem enviada aos servidores do BrDiagrama, e deve ser usada somente na comunicação direta com o provedor de IA escolhido.</td></tr></table>
+<p class="gap">&nbsp;</p>
+
+<table><tr><td class="label">Identificador:</td><td>RNF10</td></tr><tr><td class="label">Categoria</td><td>Segurança</td></tr><tr><td class="label">Nome:</td><td>Cabeçalhos de Segurança</td></tr><tr><td class="label">Data de Criação:</td><td>07/12/2026</td></tr><tr><td class="label">Autor:</td><td>Leonardo</td></tr><tr><td class="label">Descrição:</td><td>A hospedagem deve enviar cabeçalhos de segurança HTTP que impeçam que o sistema seja exibido dentro de outros sites (X-Frame-Options) e que o navegador interprete arquivos com o tipo errado (X-Content-Type-Options).</td></tr></table>
+<p class="gap">&nbsp;</p>
+
+<table><tr><td class="label">Identificador:</td><td>RNF11</td></tr><tr><td class="label">Categoria</td><td>Desempenho</td></tr><tr><td class="label">Nome:</td><td>Processamento em Segundo Plano</td></tr><tr><td class="label">Data de Criação:</td><td>07/12/2026</td></tr><tr><td class="label">Autor:</td><td>Leonardo</td></tr><tr><td class="label">Descrição:</td><td>A análise do SQL deve ser executada em segundo plano (Web Worker), sem travar a interface enquanto o usuário digita. O resultado de uma análise desatualizada deve ser descartado quando houver uma alteração mais recente.</td></tr></table>
+<p class="gap">&nbsp;</p>
+
+<table><tr><td class="label">Identificador:</td><td>RNF12</td></tr><tr><td class="label">Categoria</td><td>Escalabilidade</td></tr><tr><td class="label">Nome:</td><td>Carregamento Progressivo de Esquemas Grandes</td></tr><tr><td class="label">Data de Criação:</td><td>07/12/2026</td></tr><tr><td class="label">Autor:</td><td>Leonardo</td></tr><tr><td class="label">Descrição:</td><td>Esquemas com mais de 200 tabelas devem ser desenhados aos poucos, em lotes de 50 tabelas, mantendo a interface responsiva e mostrando o progresso ao usuário.</td></tr></table>
+<p class="gap">&nbsp;</p>
+
+<table><tr><td class="label">Identificador:</td><td>RNF13</td></tr><tr><td class="label">Categoria</td><td>Confiabilidade</td></tr><tr><td class="label">Nome:</td><td>Tratamento de Falhas da IA</td></tr><tr><td class="label">Data de Criação:</td><td>07/12/2026</td></tr><tr><td class="label">Autor:</td><td>Leonardo</td></tr><tr><td class="label">Descrição:</td><td>Falhas na comunicação com o provedor de IA (falta de internet, chave inválida, limite de uso atingido, demora ou instabilidade do provedor) devem gerar uma mensagem clara em português, sem interromper o uso do restante do sistema.</td></tr></table>
+<p class="gap">&nbsp;</p>
+
+<table><tr><td class="label">Identificador:</td><td>RNF14</td></tr><tr><td class="label">Categoria</td><td>Acessibilidade</td></tr><tr><td class="label">Nome:</td><td>Rótulos de Acessibilidade</td></tr><tr><td class="label">Data de Criação:</td><td>07/12/2026</td></tr><tr><td class="label">Autor:</td><td>Leonardo</td></tr><tr><td class="label">Descrição:</td><td>Os botões representados apenas por ícones devem ter um rótulo para leitores de tela (aria-label) e uma dica visual (tooltip) que explique sua função.</td></tr></table>
+<p class="gap">&nbsp;</p>
+
+<table><tr><td class="label">Identificador:</td><td>RNF15</td></tr><tr><td class="label">Categoria</td><td>Usabilidade</td></tr><tr><td class="label">Nome:</td><td>Acesso Livre e Sem Cadastro</td></tr><tr><td class="label">Data de Criação:</td><td>07/12/2026</td></tr><tr><td class="label">Autor:</td><td>Leonardo</td></tr><tr><td class="label">Descrição:</td><td>O sistema deve poder ser usado gratuitamente, sem cadastro, login ou pagamento. O chat com IA é opcional e usa a chave e a conta do próprio usuário no provedor escolhido.</td></tr></table>
+<p class="gap">&nbsp;</p>
+
+<table><tr><td class="label">Identificador:</td><td>RNF16</td></tr><tr><td class="label">Categoria</td><td>Manutenibilidade</td></tr><tr><td class="label">Nome:</td><td>Testes Automatizados</td></tr><tr><td class="label">Data de Criação:</td><td>07/12/2026</td></tr><tr><td class="label">Autor:</td><td>Leonardo</td></tr><tr><td class="label">Descrição:</td><td>O projeto deve ter testes automatizados, executados pelo comando npm test, que verifiquem a sincronização entre o SQL, o DER e o painel de modelagem e o funcionamento do chat com IA.</td></tr></table>
+<p class="gap">&nbsp;</p>
+
+<table><tr><td class="label">Identificador:</td><td>RNF17</td></tr><tr><td class="label">Categoria</td><td>Visibilidade (SEO)</td></tr><tr><td class="label">Nome:</td><td>Otimização para Buscadores</td></tr><tr><td class="label">Data de Criação:</td><td>07/12/2026</td></tr><tr><td class="label">Autor:</td><td>Leonardo</td></tr><tr><td class="label">Descrição:</td><td>As páginas públicas devem ter título, descrição e metadados de compartilhamento (Open Graph e Twitter), além dos arquivos sitemap.xml e robots.txt, para serem encontradas por buscadores e exibidas corretamente quando compartilhadas em redes sociais.</td></tr></table>
+
+</body>
+</html>

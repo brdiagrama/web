@@ -40,7 +40,7 @@ export const SLIDES_METADATA: SlideMetadata[] = [
     shortTitle: 'Capa',
     sectionLabel: 'Abertura',
     speakerNote:
-      'Apresentar o BrDiagrama como ferramenta CASE web desenvolvida na FMP pelos autores Davi Lima, Leonardo Andrade e Lucas Blank, sob orientação da Profa. Daniela Amorim.',
+      'Apresentar o BrDiagrama como ferramenta CASE web desenvolvida na FMP pelos autores Davi Lima, Leonardo Souza e Lucas Blank, sob orientação da Profa. Daniela Amorim.',
   },
   {
     id: 'contexto',
@@ -138,7 +138,7 @@ export const ARTICLE_COVER_INFO = {
   institution: 'Faculdade Municipal de Palhoça (FMP)',
   course: 'Análise e Desenvolvimento de Sistemas',
   year: '2026',
-  authors: ['Davi Lima', 'Leonardo Andrade', 'Lucas Blank'],
+  authors: ['Davi Lima', 'Leonardo Souza', 'Lucas Blank'],
   advisors: ['Daniela Amorim'],
   emails: [
     'davi.lima@aluno.fmpsc.edu.br',

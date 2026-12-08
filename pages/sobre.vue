@@ -321,12 +321,12 @@ onMounted(() => {
               </svg>
             </a>
             <div class="team-avatar">
-              <img src="/team/membro2.jpg" alt="Leonardo Andrade" class="avatar-image" width="120" height="120" loading="lazy"
+              <img src="/team/membro2.jpg" alt="Leonardo Souza" class="avatar-image" width="120" height="120" loading="lazy"
                 @error="(e) => (e.target.style.display = 'none')" />
               <div class="avatar-placeholder"><span>👨‍💻</span></div>
             </div>
             <div class="team-info">
-              <h3 class="team-name">Leonardo Andrade</h3>
+              <h3 class="team-name">Leonardo Souza</h3>
               <p class="team-role">Desenvolvedor e Analista</p>
             </div>
           </div>
